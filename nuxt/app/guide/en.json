@@ -229,6 +229,25 @@
       ]
     },
     {
+      "id": "phpmyadmin",
+      "title": "phpMyAdmin on pma.<domain>",
+      "image": "phpmyadmin.png",
+      "intro": "Open your MySQL databases in the browser on pma.<domain>, for any domain this server serves. Each address has HTTPS and a password gate in front of phpMyAdmin's own MySQL sign-in.",
+      "steps": [
+        "Open Domains → phpMyAdmin. The Domains table lists every domain the server serves, with its pma.<domain> address and whether it exists yet.",
+        "If phpMyAdmin is not installed, click Install phpMyAdmin. The panel downloads the official release and checks it against its published SHA-256. A copy already installed by hand in /var/www/phpmyadmin is reused instead.",
+        "The first install makes the gate password (user pma) and shows it at the top of the page. Save it in your password manager, then click I saved it.",
+        "Point pma.<domain> at this server in DNS (a wildcard record works). Then click + on that domain's row, or Add pma.<domain> for all. Each one gets its own Let's Encrypt certificate. The log shows progress, and Telegram gets the result.",
+        "Open https://pma.<domain>. The browser first asks for the gate user and password, then phpMyAdmin asks for a MySQL user. Use the database user from the project's .env file."
+      ],
+      "tips": [
+        "Signing in as MySQL root is turned off in a panel install. Use each project's own database user, which can only see its own database.",
+        "Lost the gate password? Click New gate password. The old one stops working at once, on every pma.<domain>.",
+        "pma.<domain> sites made by hand show as Hand-made site and are left as they are.",
+        "Port 80 only answers Let's Encrypt, and everything else goes to HTTPS, so the passwords never travel unencrypted."
+      ]
+    },
+    {
       "id": "mail-dns-check",
       "title": "Checking email DNS from the domain list",
       "image": "mail-domains.png",
@@ -497,6 +516,10 @@
     {
       "q": "Why did I get a DOWN message when the site works for me?",
       "a": "The check runs from the server itself and failed twice in a row, one minute apart. Open the site page: Last check shows the error. Common causes are an app restarting during a deploy, or the server's DNS not resolving the domain. A back-up message follows as soon as a check passes."
+    },
+    {
+      "q": "pma.<domain> was not created: \"the certificate failed\". Why?",
+      "a": "Let's Encrypt could not reach pma.<domain> on this server. Add a DNS record for pma.<domain> (or a wildcard *.<domain>) pointing at this server's IP. If the domain is on Cloudflare with the proxy on, that works too. Then click + again."
     }
   ]
 }

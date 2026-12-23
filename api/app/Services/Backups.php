@@ -96,7 +96,7 @@ class Backups
     public function describe(string $file, int $bytes, bool $local): array
     {
         [$stamp, $name] = array_pad(explode('/', $file, 2), 2, '');
-        $db = preg_match('/^(.+)\.db\.([A-Za-z0-9_]+)\.sql\.gz$/', $name, $m) ? $m : null;
+        $db = preg_match('/^(.+)\.db\.([A-Za-z0-9_-]+)\.sql\.gz$/', $name, $m) ? $m : null;
         $files = ! $db && preg_match('/^(.+)\.files\.tar\.gz$/', $name, $f) ? $f : null;
 
         return ['file' => $file, 'bytes' => $bytes, 'stamp' => $stamp, 'name' => $name, 'local' => $local,
@@ -144,13 +144,8 @@ class Backups
             throw new HelperException('A backup or restore is already running.');
         }
         $this->writeState(['running' => true, 'trigger' => $trigger, 'target' => $target, 'restore' => $restore, 'started_at' => now()->toIso8601String(), 'log' => []]);
-        $args = ['--trigger=' . $trigger] + array_filter(['t' => $target ? '--target=' . $target : null, 'r' => $restore ? '--restore=' . $restore : null, 'a' => $adminId ? '--admin=' . $adminId : null]);
-        $cmd = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin setsid nohup ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(base_path('artisan'))
-            . ' panel:backup ' . implode(' ', array_map('escapeshellarg', array_values($args))) . ' > ' . escapeshellarg(storage_path('logs/panel-backup.log')) . ' 2>&1 &';
-        if (config('panel.helper.mode') === 'fake' && app()->runningUnitTests()) {
-            return;
-        }
-        exec($cmd);
+        Artisan::queueLike('panel:backup', array_filter(['--trigger' => $trigger, '--target' => $target, '--restore' => $restore, '--admin' => $adminId]),
+            storage_path('logs/panel-backup.log'));
     }
 
     /** The run itself (inside panel:backup). Returns the backup_runs row id. */

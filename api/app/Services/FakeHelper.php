@@ -104,6 +104,14 @@ class FakeHelper
             'backup-restore' => str_contains($args[0] ?? '', '.db.')
                 ? ['ok' => true, 'restored' => 'database', 'database' => preg_replace('/^.*\.db\.(\w+)\.sql\.gz$/', '$1', $args[0])]
                 : ['ok' => true, 'restored' => 'files', 'dir' => '/var/www/sites/' . preg_replace('#^[^/]+/(.+)\.files\.tar\.gz$#', '$1', $args[0] ?? '')],
+            'pma' => match ($args[0] ?? 'status') {
+                'install' => (Cache::forever('fake.pma', true) || true) ? ['ok' => true, 'installed' => true, 'root' => '/usr/share/ariya-phpmyadmin', 'version' => '5.2.3', 'own' => true, 'gate' => true,
+                    'htpasswd' => '/etc/nginx/.htpasswd-pma', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html', 'user' => 'pma', 'password' => 'demo-gate-7f3a9c'] : [],
+                'gate' => ['ok' => true, 'user' => 'pma', 'password' => 'demo-gate-' . substr(md5((string) microtime(true)), 0, 6)],
+                default => ['ok' => true, 'installed' => Cache::get('fake.pma', false), 'root' => Cache::get('fake.pma') ? '/usr/share/ariya-phpmyadmin' : null,
+                    'version' => Cache::get('fake.pma') ? '5.2.3' : null, 'own' => true, 'gate' => Cache::get('fake.pma', false),
+                    'htpasswd' => '/etc/nginx/.htpasswd-pma', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html'],
+            },
             'db-list' => ['ok' => true, 'databases' => Cache::get('fake.dbs', self::DATABASES)],
             'db-create' => $this->dbCreate($input ?? []),
             'site-log' => ['ok' => true, 'lines' => ['(local development: no logs)']],

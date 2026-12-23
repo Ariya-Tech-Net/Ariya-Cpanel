@@ -104,6 +104,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('admins/{admin}', [AdminController::class, 'update'])->name('admins.update');
         Route::delete('admins/{admin}', [AdminController::class, 'destroy'])->name('admins.destroy');
         Route::put('settings', [SettingController::class, 'update'])->name('settings.update');
+        Route::post('phpmyadmin/install', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'install'])->name('pma.install');
+        Route::post('phpmyadmin/sites', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'sites'])->name('pma.sites');
+        Route::post('phpmyadmin/gate', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'gate'])->name('pma.gate');
+        Route::post('phpmyadmin/dismiss', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'dismiss'])->name('pma.dismiss');
         Route::post('backups/run', [\App\Http\Controllers\Admin\BackupController::class, 'run'])->name('backups.run');
         Route::post('backups/restore', [\App\Http\Controllers\Admin\BackupController::class, 'restore'])->name('backups.restore');
         Route::put('backups/settings', [\App\Http\Controllers\Admin\BackupController::class, 'settings'])->name('backups.settings');

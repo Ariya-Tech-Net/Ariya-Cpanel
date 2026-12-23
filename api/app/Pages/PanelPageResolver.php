@@ -99,6 +99,7 @@ class PanelPageResolver implements PageResolver
             'admins/{id}/edit' => fn ($id) => ($a = Admin::find($id)) ? $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm($a))) : null,
             'deploy-scripts' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->deployScriptsPage())),
             'updates' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->updatesPage())),
+            'phpmyadmin' => fn () => $this->page(DynamicPage::show(app(\App\Repositories\PhpMyAdminRepository::class)->page())),
             'backups' => fn () => $this->page(DynamicPage::show(app(\App\Repositories\BackupRepository::class)->page())),
             'backups/settings' => fn () => $this->page(DynamicPage::form(app(\App\Repositories\BackupRepository::class)->settingsForm())),
             'backups/restore' => fn (Request $r) => ($p = app(\App\Repositories\BackupRepository::class)->restorePage((string) $r->query('file'))) ? $this->page(DynamicPage::show($p)) : null,

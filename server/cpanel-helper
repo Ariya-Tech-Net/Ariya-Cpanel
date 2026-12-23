@@ -68,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 10
+HELPER_VERSION = 11
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1349,6 +1349,8 @@ def cmd_mail_service(args):
 # --------------------------------------------------------------------------
 
 DB_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+# Existing apps' databases may have hyphens (pay-for-me). Backups only pass them as argv.
+BACKUP_DB_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DB_USER_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
 SYSTEM_DBS = {"mysql", "information_schema", "performance_schema", "sys", "phpmyadmin", "roundcube", "roundcubemail"}
 _MYSQL_BASE = None
@@ -1468,7 +1470,7 @@ def backup_targets():
                 if os.path.isfile(envf):
                     t["files"].append(os.path.relpath(envf, pdir))
                     env = read_env(envf)
-                    if env.get("DB_CONNECTION", "mysql") in ("mysql", "mariadb") and DB_NAME_RE.match(env.get("DB_DATABASE", "")) \
+                    if env.get("DB_CONNECTION", "mysql") in ("mysql", "mariadb") and BACKUP_DB_RE.match(env.get("DB_DATABASE", "")) \
                             and env.get("DB_HOST", "127.0.0.1") in ("127.0.0.1", "localhost", "") and env["DB_DATABASE"] not in t["databases"]:
                         t["databases"].append(env["DB_DATABASE"])
                         t.setdefault("_logins", {})[env["DB_DATABASE"]] = (env.get("DB_USERNAME", ""), env.get("DB_PASSWORD", ""), env.get("DB_PORT", "3306"))
@@ -1633,9 +1635,9 @@ def cmd_backup_restore(args):
         raise Refused("usage: backup-restore <stamp/file>")
     path = backup_file(args[0])
     base = os.path.basename(path)
-    m = re.fullmatch(r"(.+)\.db\.([A-Za-z0-9_]{1,64})\.sql\.gz", base)
+    m = re.fullmatch(r"(.+)\.db\.([A-Za-z0-9_-]{1,64})\.sql\.gz", base)
     if m:
-        db = db_name(m.group(2))
+        db = m.group(2)
         if db in SYSTEM_DBS:
             raise Refused("system databases are not restored here")
         t = backup_targets().get(m.group(1), {})
@@ -1676,6 +1678,122 @@ def cmd_backup_restore(args):
 
 
 
+# --------------------------------------------------------------------------
+# phpMyAdmin (one copy, served on pma.<domain> sites behind a password gate)
+# --------------------------------------------------------------------------
+PMA_ROOTS = ["/var/www/phpmyadmin", "/usr/share/ariya-phpmyadmin"]  # a hand-installed one first
+PMA_OWN = "/usr/share/ariya-phpmyadmin"
+PMA_HTPASSWD = "/etc/nginx/.htpasswd-pma"
+
+
+def pma_root():
+    for r in PMA_ROOTS:
+        if os.path.isfile(os.path.join(r, "index.php")):
+            return r
+    return None
+
+
+def pma_version(root):
+    for rel in ("libraries/classes/Version.php", "src/Version.php"):
+        try:
+            m = re.search(r"VERSION\s*=\s*'([0-9][^']*)'", open(os.path.join(root, rel)).read())
+            if m:
+                return m.group(1)
+        except OSError:
+            pass
+    return None
+
+
+def fpm_user():
+    sock = CONF["php_socket"]
+    ver = re.search(r"php(\d+\.\d+)", sock)
+    for conf in glob.glob(f"/etc/php/{ver.group(1) if ver else '*'}/fpm/pool.d/*.conf"):
+        text = open(conf).read()
+        if sock in text or "www.conf" in conf:
+            m = re.search(r"^\s*user\s*=\s*(\S+)", text, re.M)
+            if m:
+                return m.group(1)
+    return "www-data"
+
+
+def pma_status():
+    root = pma_root()
+    return {"installed": bool(root), "root": root, "version": pma_version(root) if root else None,
+            "own": root == PMA_OWN, "gate": os.path.isfile(PMA_HTPASSWD), "htpasswd": PMA_HTPASSWD,
+            "php_socket": CONF["php_socket"], "acme_root": CONF["acme_root"]}
+
+
+def pma_gate(reset=False):
+    """Create the basic-auth file (user "pma", random password). Returns the password, or None if kept."""
+    if os.path.isfile(PMA_HTPASSWD) and not reset:
+        return None
+    password = os.urandom(12).hex()
+    code, hashed = run(["openssl", "passwd", "-apr1", "-stdin"], timeout=15, input_text=password + "\n")
+    if code != 0:
+        raise Refused("openssl passwd failed: " + hashed[-500:])
+    write_atomic(PMA_HTPASSWD, "pma:" + hashed.strip() + "\n", mode=0o640)
+    try:
+        shutil.chown(PMA_HTPASSWD, "root", "www-data")
+    except (LookupError, PermissionError):
+        pass
+    return password
+
+
+def cmd_pma(args):
+    action = args[0] if args else "status"
+    if action == "status":
+        out({"ok": True, **pma_status()})
+    if action == "gate":
+        password = pma_gate(reset=len(args) > 1 and args[1] == "reset")
+        out({"ok": True, **pma_status(), "user": "pma", "password": password})
+    if action != "install":
+        raise Refused("usage: pma status|install|gate [reset]")
+    if pma_root():
+        out({"ok": True, "already": True, **pma_status(), "password": pma_gate()})
+    import urllib.request, hashlib, tarfile
+    ua = {"User-Agent": "AriyaPanel/1.0"}
+    def fetch(url, timeout=120):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=ua), timeout=timeout) as r:
+            return r.read()
+    version = fetch("https://www.phpmyadmin.net/home_page/version.txt", 30).decode().split()[0]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise Refused(f"unexpected phpMyAdmin version: {version!r}")
+    base = f"https://files.phpmyadmin.net/phpMyAdmin/{version}/phpMyAdmin-{version}-all-languages.tar.gz"
+    data = fetch(base, 600)
+    want = fetch(base + ".sha256", 30).decode().split()[0].lower()
+    if hashlib.sha256(data).hexdigest() != want:
+        raise Refused("the phpMyAdmin download does not match its published SHA-256: not installed")
+    work = tempfile.mkdtemp(prefix=".pma-", dir="/usr/share")
+    try:
+        archive = os.path.join(work, "pma.tar.gz")
+        open(archive, "wb").write(data)
+        with tarfile.open(archive) as tar:
+            for m in tar.getmembers():
+                if m.name.startswith("/") or ".." in m.name.split("/") or m.issym() or m.islnk():
+                    raise Refused("the archive holds unsafe paths")
+            tar.extractall(work)
+        src = os.path.join(work, f"phpMyAdmin-{version}-all-languages")
+        tmpdir = os.path.join(src, "tmp")
+        os.makedirs(tmpdir, exist_ok=True)
+        user = fpm_user()
+        shutil.chown(tmpdir, user, user)
+        os.chmod(tmpdir, 0o700)
+        write_atomic(os.path.join(src, "config.inc.php"), "<?php\n// Written by Ariya Panel.\n"
+                     f"$cfg['blowfish_secret'] = '{os.urandom(16).hex()}';\n"
+                     "$i = 1;\n$cfg['Servers'][$i]['auth_type'] = 'cookie';\n$cfg['Servers'][$i]['host'] = 'localhost';\n"
+                     "$cfg['Servers'][$i]['AllowNoPassword'] = false;\n$cfg['Servers'][$i]['AllowRoot'] = false;\n"
+                     f"$cfg['TempDir'] = '{tmpdir.replace(src, PMA_OWN)}';\n$cfg['UploadDir'] = '';\n$cfg['SaveDir'] = '';\n"
+                     "$cfg['VersionCheck'] = false;\n", mode=0o640, owner=("root", user))
+        shutil.rmtree(os.path.join(src, "setup"), ignore_errors=True)
+        if os.path.exists(PMA_OWN):
+            shutil.rmtree(PMA_OWN)
+        os.replace(src, PMA_OWN)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    out({"ok": True, "installed": True, **pma_status(), "user": "pma", "password": pma_gate()})
+
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1699,6 +1817,7 @@ COMMANDS = {
     "mail-queue-action": cmd_mail_queue_action,
     "status": cmd_status,
     "service": cmd_service,
+    "pma": cmd_pma,
     "db-list": cmd_db_list,
     "db-create": cmd_db_create,
     "backup-scan": cmd_backup_scan,

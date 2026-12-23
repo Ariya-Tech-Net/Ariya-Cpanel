@@ -151,6 +151,46 @@ Artisan::command('panel:backup {--trigger=manual} {--target=} {--restore=} {--ad
     $this->line(implode("\n", $backups->state()['log']));
 })->purpose('Back up every project (or one, or restore an archive)');
 
+Artisan::command('panel:pma {--domains=} {--by=}', function (App\Services\PhpMyAdmin $pma, App\Services\ServerHelper $helper) {
+    if ($this->option('by')) {
+        App\Services\Activity::as((int) $this->option('by'));
+    }
+    $state = $pma->state();
+    $state = ['running' => true, 'pid' => getmypid(), 'lines' => []] + $state;
+    $say = function (string $line) use (&$state, $pma) {
+        $state['lines'][] = $line;
+        $pma->writeState($state);
+        $this->line($line);
+    };
+    $ok = true;
+    try {
+        if (! $pma->status(true)['installed']) {
+            $say('Downloading phpMyAdmin (official release, SHA-256 checked)…');
+            $r = $helper->call('pma', ['install'], null, 900);
+            $pma->rememberPassword($r['password'] ?? null);
+            App\Services\Activity::log('pma.install', 'phpMyAdmin ' . ($r['version'] ?? ''), true, $r['root'] ?? null);
+            $say('✔ phpMyAdmin ' . ($r['version'] ?? '') . ' installed in ' . ($r['root'] ?? '?'));
+            $pma->status(true);
+        } elseif (! $pma->status()['gate']) {
+            $pma->rememberPassword($helper->call('pma', ['gate'])['password'] ?? null);
+        }
+        foreach (array_filter(explode(',', (string) $this->option('domains'))) as $domain) {
+            $say('▶ ' . App\Services\PhpMyAdmin::PREFIX . $domain . '…');
+            $line = $pma->ensureSite($domain);
+            $ok = $ok && str_contains($line, 'ready');
+            $say((str_contains($line, 'ready') ? '✔ ' : '✘ ') . $line);
+        }
+    } catch (Throwable $e) {
+        $ok = false;
+        $say('✘ ' . $e->getMessage());
+    }
+    $state['running'] = false;
+    $state['status'] = $ok ? 'succeeded' : 'failed';
+    $pma->writeState($state);
+    app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '🗄 <b>phpMyAdmin</b> ready' : '⚠️ <b>phpMyAdmin</b> finished with problems') . "\n"
+        . e(implode("\n", array_slice($state['lines'], -10))));
+})->purpose('Install phpMyAdmin and add pma.<domain> sites');
+
 Artisan::command('panel:telegram-watch', function (App\Services\Telegram\Alerts $alerts) {
     foreach ($alerts->run() as $line) {
         $this->line($line);

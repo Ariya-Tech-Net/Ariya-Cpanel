@@ -44,6 +44,9 @@ encrypted request and response payloads.
   `.env` files) plus its `.env` files, uploads and `public_html`, kept N days in
   `/var/backups/ariya-panel` and copied to Cloudflare R2 / S3 / B2. One-click restore
   (with a safety copy first), a nightly Telegram report and `/backups` in the bot.
+- **phpMyAdmin** (Domains → phpMyAdmin): install it once (official release, SHA-256
+  checked, or reuse /var/www/phpmyadmin), then `pma.<domain>` for any domain the server
+  serves, each with its own certificate and a password gate in front of the MySQL sign-in.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*
