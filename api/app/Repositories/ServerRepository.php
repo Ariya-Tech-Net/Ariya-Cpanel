@@ -159,15 +159,12 @@ class ServerRepository
         return $page;
     }
 
-    /** Deploy scripts: every project's all.sh, with Run / Run all and each one's last result. */
-    public function deployScriptsPage(): DynamicShow
-    {
-        $scripts = app(\App\Services\DeployScripts::class);
-        $list = $scripts->list();
-        $state = $scripts->state();
-        $colors = ['Running…' => BadgeColor::Amber, 'Queued' => BadgeColor::Blue, 'OK' => BadgeColor::Green, 'Failed' => BadgeColor::Red, 'Never run' => BadgeColor::Gray];
+    public const SCRIPT_COLORS = ['Running…' => BadgeColor::Amber, 'Queued' => BadgeColor::Blue, 'OK' => BadgeColor::Green, 'Failed' => BadgeColor::Red, 'Never run' => BadgeColor::Gray];
 
-        $rows = array_map(function (array $s) use ($state) {
+    /** Table rows for deploy scripts: last run, when, how long, Run and log buttons. */
+    public function scriptRows(array $list, array $state): array
+    {
+        return array_map(function (array $s) use ($state) {
             $r = $state['results'][$s['id']] ?? null;
             $status = match ($r['status'] ?? null) {
                 'running' => 'Running…', 'queued' => 'Queued', 'succeeded' => 'OK', 'failed' => 'Failed', default => 'Never run',
@@ -187,6 +184,17 @@ class ServerRepository
                 ])),
             ];
         }, $list);
+    }
+
+    /** Deploy scripts: every project's all.sh, with Run / Run all and each one's last result. */
+    public function deployScriptsPage(): DynamicShow
+    {
+        $scripts = app(\App\Services\DeployScripts::class);
+        $list = $scripts->list();
+        $state = $scripts->state();
+        $colors = self::SCRIPT_COLORS;
+
+        $rows = $this->scriptRows($list, $state);
 
         $running = $state['running'] ? ($scripts->find((string) $state['current'])['project'] ?? 'starting') : null;
 

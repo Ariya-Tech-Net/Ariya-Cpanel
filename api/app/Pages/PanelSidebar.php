@@ -16,6 +16,7 @@ class PanelSidebar
             ->items([
                 SidebarItem::make('/', 'Home', LucideIcons::LayoutDashboard)->exact(),
                 SidebarItem::make('', 'Domains', LucideIcons::Globe)->children(
+                    SidebarItem::make('/projects', 'Projects', LucideIcons::FolderKanban),
                     SidebarItem::make('/sites', 'Sites', LucideIcons::Globe),
                     SidebarItem::make('/server-sites', 'All nginx sites', LucideIcons::Server),
                     SidebarItem::make('/deploy-scripts', 'Deploy scripts', LucideIcons::Rocket),

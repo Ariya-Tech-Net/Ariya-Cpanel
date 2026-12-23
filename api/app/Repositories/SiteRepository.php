@@ -58,6 +58,7 @@ class SiteRepository
     public function store(array $data): array
     {
         $site = Site::query()->create([
+            'project_id' => $data['project_id'] ?? null,
             'domain' => $data['domain'],
             'aliases' => $data['aliases'] ?? [],
             'type' => $data['type'],
@@ -177,6 +178,7 @@ class SiteRepository
         $before = $site->replicate();
         if ($site->isCustom()) {
             $site->fill([
+                'project_id' => $data['project_id'] ?? null,
                 'nginx_config' => str_replace("\r\n", "\n", $data['nginx_config']),
                 'enabled' => (bool) ($data['enabled'] ?? true),
                 'notes' => $data['notes'] ?? null,
@@ -186,6 +188,7 @@ class SiteRepository
             return $this->apply($site, $before);
         }
         $site->fill([
+            'project_id' => $data['project_id'] ?? null,
             'aliases' => $data['aliases'] ?? [],
             'type' => $data['type'],
             'proxy_port' => $data['type'] === 'proxy' ? $data['proxy_port'] : null,
@@ -317,7 +320,9 @@ class SiteRepository
     }
 
     /** The project's all.sh for this site: by its folder, or for a proxy by the pm2 app on that port. */
-    private function deployScript(Site $site): ?array
+    private ?array $pm2Apps = null;
+
+    public function deployScript(Site $site): ?array
     {
         $scripts = app(\App\Services\DeployScripts::class);
         $target = $site->isCustom() ? $site->target() : ($site->type === 'proxy' ? '' : $site->documentRoot());
@@ -328,12 +333,13 @@ class SiteRepository
             : (preg_match('/proxy → https?:\/\/(?:127\.0\.0\.1|localhost):(\d+)/', $target, $m) ? (int) $m[1] : null);
         if ($port) {
             try {
-                $app = collect(app(\App\Services\Pm2::class)->list())->firstWhere('port', $port);
-
-                return $app ? $scripts->forPath($app['cwd'] ?? null) : null;
+                $this->pm2Apps ??= app(\App\Services\Pm2::class)->list();
             } catch (HelperException) {
-                return null;
+                $this->pm2Apps = [];
             }
+            $app = collect($this->pm2Apps)->firstWhere('port', $port);
+
+            return $app ? $scripts->forPath($app['cwd'] ?? null) : null;
         }
 
         return null;
@@ -347,6 +353,9 @@ class SiteRepository
 
         $details = KeyValueSection::make('Site', LucideIcons::Globe)->addMany([
             ShowField::link('Domain', $site->domain, ($site->ssl ? 'https://' : 'http://') . $site->domain),
+            $site->project
+                ? ShowField::link('Project', $site->project->name, "/projects/{$site->project_id}/show")
+                : ShowField::text('Project', 'None — choose one in Edit'),
             ShowField::tags('Aliases', $site->aliases ?: ['—']),
             ShowField::badge('Type', ucfirst($site->type), BadgeColor::Blue),
             ShowField::text($site->isCustom() ? 'Serves' : ($site->type === 'proxy' ? 'Proxies to' : 'Document root'), $site->target()),

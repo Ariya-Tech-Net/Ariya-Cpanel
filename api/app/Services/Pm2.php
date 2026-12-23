@@ -159,11 +159,12 @@ class Pm2
     private function demo(): array
     {
         $since = now()->subDays(12)->timestamp;
+        $cwd = ['DemoShop' => 'demo-shop/nuxt', 'DemoCrm' => 'demo-crm', 'DemoDocs' => 'demo-docs/nuxt'];
         $row = fn ($id, $name, $status, $mem, $restarts) => [
             'id' => $id, 'name' => $name, 'port' => (int) substr(strrchr($name, ':'), 1), 'status' => $status,
             'pid' => $status === 'online' ? 41000 + $id : null, 'uptime_since' => $status === 'online' ? $since : null,
             'restarts' => $restarts, 'cpu' => $status === 'online' ? 0.3 : 0, 'memory' => $mem, 'user' => 'deploy',
-            'cwd' => '/var/www/sites/demo', 'script' => '.output/server/index.mjs', 'out_log' => null, 'err_log' => null,
+            'cwd' => '/var/www/sites/' . ($cwd[strtok($name, ':')] ?? 'demo'), 'script' => '.output/server/index.mjs', 'out_log' => null, 'err_log' => null,
         ];
 
         return [

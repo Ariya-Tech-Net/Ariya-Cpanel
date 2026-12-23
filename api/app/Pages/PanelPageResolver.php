@@ -6,9 +6,11 @@ use App\Models\Admin;
 use App\Models\Mail\Forwarder;
 use App\Models\Mail\MailDomain;
 use App\Models\Mail\Mailbox;
+use App\Models\Project;
 use App\Models\Site;
 use App\Repositories\DnsRepository;
 use App\Repositories\MailRepository;
+use App\Repositories\ProjectRepository;
 use App\Repositories\ServerRepository;
 use App\Repositories\SiteRepository;
 use App\Schemas\Admin\ActivityTable;
@@ -46,6 +48,10 @@ class PanelPageResolver implements PageResolver
     {
         return [
             // ---- Domains ----------------------------------------------------
+            'projects' => fn () => $this->page(DynamicPage::show(app(ProjectRepository::class)->indexPage())),
+            'projects/create' => fn () => $this->page(DynamicPage::form(app(ProjectRepository::class)->form())),
+            'projects/{id}/edit' => fn ($id) => ($p = Project::find($id)) ? $this->page(DynamicPage::form(app(ProjectRepository::class)->form($p))) : null,
+            'projects/{id}/show' => fn ($id) => ($p = Project::find($id)) ? $this->page(DynamicPage::show(app(ProjectRepository::class)->show($p))) : null,
             'sites' => fn () => $this->table(new SiteTable, 'Sites', LucideIcons::Globe, 'Websites hosted by this panel'),
             'sites/create' => fn () => $this->page(DynamicPage::form(app(SiteRepository::class)->form())),
             'sites/{id}/edit' => fn ($id) => ($s = Site::find($id)) ? $this->page(DynamicPage::form(app(SiteRepository::class)->form($s))) : null,

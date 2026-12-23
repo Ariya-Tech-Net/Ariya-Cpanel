@@ -20,8 +20,12 @@ class SiteTable extends ResourceTable
         $types = AllowedValuesSelectInput::static(array_map(
             fn ($t) => new SelectInputValue($t, ucfirst($t)), Site::TYPES));
 
+        $projects = AllowedValuesSelectInput::static(\App\Models\Project::query()->orderBy('name')->get()
+            ->map(fn ($p) => new SelectInputValue((string) $p->id, $p->name))->all());
+
         return [
             TableColumn::text('domain', 'Domain')->hasAction()->cardTitle(),
+            TableColumn::select('project_id', $projects, 'Project'),
             TableColumn::select('type', $types, 'Type')->badgeColors([
                 'static' => BadgeColor::Blue, 'php' => BadgeColor::Violet, 'proxy' => BadgeColor::Amber, 'custom' => BadgeColor::Gray,
             ]),
@@ -73,6 +77,7 @@ class SiteTable extends ResourceTable
         return [
             'id' => $site->id,
             'domain' => [ColumnAction::linkAction(link: "/sites/{$site->id}/show", label: $site->domain, iconName: null)],
+            'project_id' => $site->project_id ? (string) $site->project_id : null,
             'type' => $site->type,
             'target' => $site->target(),
             'ssl_label' => $site->ssl ? 'Secure' : 'No SSL',

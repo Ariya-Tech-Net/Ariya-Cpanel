@@ -24,6 +24,9 @@ encrypted request and response payloads.
 - **Services & pm2**: reload or restart nginx, PHP-FPM, MariaDB, Postfix, Dovecot and
   more. List the pm2 apps with port, status, uptime, CPU and memory; restart, start,
   stop, and read their logs.
+- **Projects**: group a product's sites, e.g. pay4me with its api and nuxt sites, on one
+  page with the project's deploy scripts. *Detect from server folders* makes one project
+  per folder that has an all.sh and groups the sites in it.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

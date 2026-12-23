@@ -26,6 +26,7 @@ class SiteController extends Controller
     {
         if ($site?->isCustom()) {
             return [
+                'project_id' => 'nullable|integer|exists:projects,id',
                 'nginx_config' => 'required|string|max:200000',
                 'enabled' => 'nullable|boolean',
                 'notes' => 'nullable|string|max:2000',
@@ -33,6 +34,7 @@ class SiteController extends Controller
         }
 
         return [
+            'project_id' => 'nullable|integer|exists:projects,id',
             'aliases' => 'nullable|array|max:20',
             'aliases.*' => ['string', self::DOMAIN],
             'type' => ['required', Rule::in(Site::CREATABLE_TYPES)],
@@ -51,6 +53,7 @@ class SiteController extends Controller
     private function normalize(Request $request): void
     {
         $request->merge([
+            'project_id' => $request->input('project_id') ?: null,
             'web_dir' => trim((string) $request->input('web_dir'), " /") ?: null,
             'git_url' => trim((string) $request->input('git_url')) ?: null,
             'git_branch' => trim((string) $request->input('git_branch')) ?: null,

@@ -227,7 +227,8 @@ class DeployScripts
             'path' => $p, 'dir' => dirname($p), 'modified' => $t], [
                 '/var/www/sites/demo-crm/all.sh',
                 '/var/www/sites/demo-docs/nuxt/all.sh',
-                '/var/www/sites/demo-shop/all.sh',
+                '/var/www/sites/demo-shop/api/all.sh',
+                '/var/www/sites/demo-shop/nuxt/all.sh',
             ]);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Schemas\Sites;
 
+use App\Models\Project;
 use App\Models\Site;
 use AriyaTech\DynamicUI\enums\FormMethods;
 use AriyaTech\DynamicUI\Models\Form\Inputs\DynamicInput;
@@ -10,6 +11,18 @@ use AriyaTech\DynamicUI\Schemas\ResourceForm;
 
 class SiteForm extends ResourceForm
 {
+    /** Which project the site belongs to (a new site: the one it was added from). */
+    private function projectField(?Site $model): DynamicInput
+    {
+        $options = [new SelectInputValue('', '— No project —'), ...Project::query()->orderBy('name')->get()
+            ->map(fn (Project $p) => new SelectInputValue((string) $p->id, $p->name))->all()];
+        $value = $model ? $model->project_id : (request()->integer('project') ?: null);
+
+        return DynamicInput::select('project_id', 'Project')->staticOptions($options)
+            ->value($value ? (string) $value : '')->optional()
+            ->helper('Groups the site with the project\'s other sites (e.g. pay4me → its api and nuxt sites). Manage projects under Domains → Projects.');
+    }
+
     protected function fields(mixed $model): array
     {
         /** @var Site|null $model */
@@ -17,6 +30,7 @@ class SiteForm extends ResourceForm
             return [
                 DynamicInput::text('domain', 'Domain')->value($model->domain)->disabled()
                     ->helper('Imported from sites-enabled/' . $model->imported_from . '. Its server_name lines must keep this name.'),
+                $this->projectField($model),
                 DynamicInput::textarea('nginx_config', 'nginx config')->value($model->nginx_config)->required()->colSpan(2)
                     ->helper('Saved only if `nginx -t` accepts it; otherwise the previous config stays. '
                         . 'Logs must stay in /var/log/nginx, includes under /etc/nginx or /etc/letsencrypt.'),
@@ -29,6 +43,7 @@ class SiteForm extends ResourceForm
             DynamicInput::text('domain', 'Domain')->value($model?->domain)->required()
                 ->placeholder('example.com')->disabled($model !== null)
                 ->helper($model ? 'The domain cannot be changed — delete and re-create the site instead.' : 'Without http:// — e.g. shop.example.com'),
+            $this->projectField($model),
             DynamicInput::tags('aliases', 'Aliases')->value($model?->aliases ?? [])->optional()
                 ->helper('Other names served by this site, e.g. www.example.com'),
             DynamicInput::select('type', 'Site type')->staticOptions([

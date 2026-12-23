@@ -33,6 +33,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('update/check', [\App\Http\Controllers\Admin\UpdateController::class, 'check'])->name('update.check');
         Route::post('update/auto', [\App\Http\Controllers\Admin\UpdateController::class, 'auto'])->name('update.auto');
 
+        // Projects (groups of sites)
+        Route::post('projects', [\App\Http\Controllers\Admin\ProjectController::class, 'store'])->name('projects.store');
+        Route::post('projects/detect', [\App\Http\Controllers\Admin\ProjectController::class, 'detect'])->name('projects.detect');
+        Route::put('projects/{project}', [\App\Http\Controllers\Admin\ProjectController::class, 'update'])->name('projects.update');
+        Route::delete('projects/{project}', [\App\Http\Controllers\Admin\ProjectController::class, 'destroy'])->name('projects.destroy');
+        Route::post('projects/{project}/deploy', [\App\Http\Controllers\Admin\ProjectController::class, 'deploy'])->name('projects.deploy');
+
         // Sites
         Route::get('sites', [SiteController::class, 'index'])->name('sites.index');
         Route::post('sites', [SiteController::class, 'store'])->name('sites.store');

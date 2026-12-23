@@ -12,7 +12,7 @@ class Site extends Model
     public const CREATABLE_TYPES = ['static', 'php', 'proxy'];
 
     protected $fillable = [
-        'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
+        'project_id', 'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
         'force_https', 'max_body_mb', 'enabled', 'notes', 'last_error', 'nginx_config', 'imported_from',
         'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir',
     ];
@@ -28,10 +28,16 @@ class Site extends Model
             'force_https' => 'boolean',
             'enabled' => 'boolean',
             'proxy_port' => 'integer',
+            'project_id' => 'integer',
             'max_body_mb' => 'integer',
             'git_url' => 'encrypted',
             'git_pulled_at' => 'datetime',
         ];
+    }
+
+    public function project(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 
     /** The domain plus its aliases — every name the vhost and certificate cover. */

@@ -41,6 +41,13 @@ const failed = ref<Record<string, boolean>>({});
         loading="lazy"
         class="w-full border-t border-gray-100 dark:border-white/10"
         @error="failed[s.id] = true" />
+      <img
+        v-if="s.image2 && !failed[s.id + '-2']"
+        :src="`/guide/${s.image2}`"
+        :alt="s.title"
+        loading="lazy"
+        class="w-full border-t border-gray-100 dark:border-white/10"
+        @error="failed[s.id + '-2'] = true" />
     </section>
 
     <section id="faq" class="scroll-mt-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-gray-900">

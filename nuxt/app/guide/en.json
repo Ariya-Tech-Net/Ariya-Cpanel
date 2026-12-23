@@ -33,6 +33,26 @@
       ]
     },
     {
+      "id": "projects",
+      "title": "Projects: grouping a product's sites",
+      "image": "projects.png",
+      "intro": "A product often has several sites. pay4me, for example, has its Laravel API (api.pay4me…) and its Nuxt front (pay4me…), each in its own folder (pay4me/api and pay4me/nuxt). A project puts those sites and their deploy scripts on one page.",
+      "steps": [
+        "Open Domains → Projects.",
+        "The first time, click Detect from server folders. It makes one project for each folder that has an all.sh (pay4me for pay4me/api/all.sh and pay4me/nuxt/all.sh), and puts each site that has no project yet into the project whose folder serves it. Projects and choices you already have are kept.",
+        "Or click Add project: give it a name, optionally its folder on the server (e.g. /var/www/sites/pay4me), and pick its sites.",
+        "Click a project's name to open it. Its page lists the sites (with the part each one is, such as api or nuxt) and the project's deploy scripts.",
+        "Use Add site on the project page to create a new site already in that project, Run all.sh to deploy every part of the project one after another, or the Git icon on a site row to pull it.",
+        "To move a site to another project, choose the project on the site's Edit form, or pick the site in the other project's Edit form."
+      ],
+      "image2": "project-page.png",
+      "tips": [
+        "Deleting a project never deletes its sites: they stay, without a project.",
+        "On Sites, the Project column can filter the list to one project.",
+        "A project's deploy scripts are the all.sh files in its folder, plus the ones its sites map to."
+      ]
+    },
+    {
       "id": "sites",
       "title": "Adding a website",
       "image": "site-create.png",
@@ -337,6 +357,10 @@
     {
       "q": "A deploy script is not listed.",
       "a": "The panel looks for all.sh in each project folder of the folder the panel is installed in (for example /var/www/sites) and of the hosted sites' folder, and one level deeper (api/, nuxt/…). Set PANEL_SCRIPT_ROOTS in the API's .env to scan other folders."
+    },
+    {
+      "q": "Detect from server folders did not put one of my sites in a project.",
+      "a": "A site is grouped only when a project's all.sh serves it: by its folder, or for a proxy site by the folder of the pm2 app on its port. Pick the project on the site's Edit form instead."
     }
   ]
 }
