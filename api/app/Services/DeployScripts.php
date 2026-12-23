@@ -66,14 +66,16 @@ class DeployScripts
         if (! $path || ! str_starts_with($path, '/')) {
             return null;
         }
+        // A script in the site's own folder beats the project-level match (…/pay4me/api
+        // for …/pay4me/api/public, not …/pay4me/nuxt), then the deepest folder wins.
         $best = null;
+        $bestScore = -1;
         foreach ($this->list() as $s) {
-            // The script of the site's folder or of the project above it (…/otlub for …/otlub/nuxt/.output/public).
             $base = basename($s['dir']) === 'public_html' ? $s['dir'] : (str_contains($s['project'], '/') ? dirname($s['dir']) : $s['dir']);
-            if (str_starts_with($path . '/', $s['dir'] . '/') || str_starts_with($path . '/', $base . '/')) {
-                if (! $best || strlen($s['dir']) > strlen($best['dir'])) {
-                    $best = $s;
-                }
+            $score = str_starts_with($path . '/', $s['dir'] . '/') ? 1000 + strlen($s['dir'])
+                : (str_starts_with($path . '/', $base . '/') ? strlen($base) : -1);
+            if ($score > $bestScore) {
+                [$best, $bestScore] = [$s, $score];
             }
         }
 
