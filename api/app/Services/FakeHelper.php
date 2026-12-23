@@ -46,6 +46,13 @@ class FakeHelper
                 : ['ok' => true, 'exists' => false],
             'dkim-generate' => $this->dkim($args[0] ?? ''),
             'mail-usage' => ['ok' => true, 'usage' => []],
+            'mail-service' => match ($args[0] ?? 'status') {
+                'off' => (Cache::forever('fake.mail-off', true) && Cache::forget('fake.webmail')) || true
+                    ? ['ok' => true, 'on' => false, 'steps' => ['opendkim: stopped and disabled', 'dovecot: stopped and disabled', 'postfix: stopped and disabled', 'roundcube: removed (config and database kept)']] : [],
+                'on' => Cache::forget('fake.mail-off') || true
+                    ? ['ok' => true, 'on' => true, 'steps' => ['postfix: enabled and started', 'dovecot: enabled and started', 'opendkim: enabled and started']] : [],
+                default => ['ok' => true, 'on' => ! Cache::get('fake.mail-off', false), 'webmail' => Cache::get('fake.webmail', false)],
+            },
             'webmail' => ($args[0] ?? 'status') === 'install'
                 ? (Cache::forever('fake.webmail', true) ? ['ok' => true, 'installed' => true, 'version' => '1.6.5', 'root' => '/var/lib/roundcube/public_html', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html', 'output' => 'Setting up roundcube-core (1.6.5) ...'] : [])
                 : ['ok' => true, 'installed' => Cache::get('fake.webmail', false), 'version' => Cache::get('fake.webmail') ? '1.6.5' : null,

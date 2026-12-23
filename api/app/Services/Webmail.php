@@ -36,6 +36,18 @@ class Webmail
         });
     }
 
+    /** Whether Postfix, Dovecot and OpenDKIM run (null when the helper is too old to say). */
+    public function mailOn(): ?bool
+    {
+        return Cache::remember('panel.mail-service', 120, function () {
+            try {
+                return (bool) ($this->helper->call('mail-service', ['status'])['on'] ?? false);
+            } catch (HelperException) {
+                return null;
+            }
+        });
+    }
+
     /** Mail domains whose mail.<domain> is not a site yet. */
     public function missing(): array
     {
@@ -150,15 +162,43 @@ NGINX;
         file_put_contents($this->stateFile(), json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
     }
 
-    public function start(bool $install, ?int $adminId): void
+    /** Sites that serve Roundcube: the ones made here, and a hand-made one on its folder. */
+    public function sites()
+    {
+        return Site::query()->where('type', 'custom')->where('nginx_config', 'like', '%/var/lib/roundcube%')->get();
+    }
+
+    /** Turn webmail sites on/off with the mail service (their records and configs stay). */
+    public function toggleSites(bool $enabled): array
+    {
+        $lines = [];
+        foreach ($this->sites() as $site) {
+            if ($site->enabled === $enabled) {
+                continue;
+            }
+            $site->enabled = $enabled;
+            try {
+                $this->helper->call('site-apply', [], $site->helperPayload());
+                $site->save();
+                $lines[] = "{$site->domain}: " . ($enabled ? 'enabled' : 'disabled');
+            } catch (HelperException $e) {
+                $lines[] = "{$site->domain}: " . mb_substr($e->getMessage(), 0, 200);
+            }
+        }
+
+        return $lines;
+    }
+
+    public function start(bool $install, ?int $adminId, ?string $mail = null): void
     {
         if ($this->state()['running'] ?? false) {
             throw new HelperException('Webmail is already being set up — wait for it to finish.');
         }
-        $this->writeState(['running' => true, 'install' => $install, 'lines' => [], 'started_at' => now()->toIso8601String()]);
+        $this->writeState(['running' => true, 'install' => $install, 'mail' => $mail, 'lines' => [], 'started_at' => now()->toIso8601String()]);
         $versioned = PHP_BINDIR . '/php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
         $php = PHP_SAPI === 'cli' || PHP_SAPI === 'cli-server' ? PHP_BINARY : (is_executable($versioned) ? $versioned : PHP_BINDIR . '/php');
         $cmd = 'setsid nohup ' . escapeshellarg($php) . ' artisan panel:webmail' . ($install ? ' --install' : '')
+            . ($mail ? ' --mail=' . ($mail === 'off' ? 'off' : 'on') : '')
             . ($adminId ? ' --by=' . (int) $adminId : '') . ' > /dev/null 2>&1 < /dev/null &';
         // PHP-FPM clears the environment: give the job a normal PATH (setsid, sudo, the helper).
         Process::fromShellCommandline($cmd, base_path(), ['PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'])->run();

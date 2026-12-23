@@ -30,6 +30,9 @@ encrypted request and response payloads.
 - **Webmail**: *Install Roundcube* (system packages) and a webmail site on every
   `mail.<domain>` with that name's own certificate; each mail domain is served as
   `mail.<domain>` for IMAP/POP3/SMTP too.
+- **Mail service switch** (Panel settings): off stops Postfix/Dovecot/OpenDKIM,
+  removes Roundcube and disables the webmail sites; mail, accounts and databases
+  are kept, and on restores everything.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

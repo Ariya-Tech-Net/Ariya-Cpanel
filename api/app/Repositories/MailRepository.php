@@ -88,15 +88,17 @@ class MailRepository
             ->map(fn ($d) => ['accounts' => $d->mailboxes_count . ($d->forwarders_count ? " · {$d->forwarders_count} fwd" : '')]
                 + MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare, isset($sites[MailDns::host($d->name)])))->all();
         $colors = ['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red];
-        $missing = $wm['installed'] ? count($webmail->missing()) : 0;
+        $mailOn = $webmail->mailOn() !== false;
+        $missing = $wm['installed'] && $mailOn ? count($webmail->missing()) : 0;
         $running = $job['running'] ?? false;
 
         $show = DynamicShow::make('Email domains', 'Domains that receive mail on this server, each as mail.<domain>. Its A record, MX, SPF, DKIM and DMARC are checked live; '
             . 'Refresh checks them again now (after a DNS change). '
-            . ($wm['installed'] ? "Webmail: Roundcube {$wm['version']} on every mail.<domain> site." : 'Webmail: Roundcube is not installed.'), LucideIcons::Mail)
+            . (! $mailOn ? 'THE MAIL SERVICE IS OFF (Panel settings): nothing is received or sent; mailboxes and accounts are kept.'
+                : ($wm['installed'] ? "Webmail: Roundcube {$wm['version']} on every mail.<domain> site." : 'Webmail: Roundcube is not installed.')), LucideIcons::Mail)
             ->actions(array_values(array_filter([
                 ShowAction::link('Add email domain', '/mail/domains/create', LucideIcons::Plus, null, TailwindClasses::TextSuccess),
-                ! $running && ! $wm['installed'] && empty($wm['helper_outdated'])
+                ! $running && $mailOn && ! $wm['installed'] && empty($wm['helper_outdated'])
                     ? ShowAction::link('Install Roundcube', route('admin.mail.webmail'), LucideIcons::Download, FormMethods::Post, TailwindClasses::TextSuccess) : null,
                 ! $running && $missing
                     ? ShowAction::link("Add webmail sites ({$missing})", route('admin.mail.webmail'), LucideIcons::Globe, FormMethods::Post, TailwindClasses::TextSuccess) : null,
@@ -104,7 +106,8 @@ class MailRepository
             ])));
 
         if ($running || (isset($job['finished_at']) && now()->diffInMinutes(\Carbon\Carbon::parse($job['finished_at'])) < 30)) {
-            $show->section(KeyValueSection::make($running ? 'Setting up webmail…' : 'Webmail setup ' . (($job['status'] ?? '') === 'succeeded' ? 'finished' : 'failed'), LucideIcons::Inbox)->addMany([
+            $what = match ($job['mail'] ?? null) { 'off' => 'Turning the mail service off', 'on' => 'Turning the mail service on', default => 'Webmail setup' };
+            $show->section(KeyValueSection::make($what . ($running ? '…' : (($job['status'] ?? '') === 'succeeded' ? ' — finished' : ' — failed')), LucideIcons::Inbox)->addMany([
                 ShowField::html('Progress', '<pre style="white-space:pre-wrap;margin:0;font-size:12px;line-height:1.6">'
                     . e(implode("\n", $job['lines'] ?? []) ?: 'Starting…') . '</pre>')->colSpan(2),
             ]));

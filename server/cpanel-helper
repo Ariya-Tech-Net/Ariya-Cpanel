@@ -66,7 +66,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 6
+HELPER_VERSION = 7
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1268,6 +1268,10 @@ def cmd_webmail(args):
         "roundcube-core roundcube/restart-webserver boolean false",
         "roundcube-core roundcube/reconfigure-webserver multiselect",
     ]) + "\n"
+    if os.path.isfile("/etc/dbconfig-common/roundcube.conf"):
+        # Reinstalled after "mail off" (packages removed, config kept): keep its database
+        # and password; only answer the questions unattended.
+        seeds = "\n".join(l for l in seeds.splitlines() if "app-pass" not in l) + "\n"
     code, output = run(["debconf-set-selections"], timeout=60, input_text=seeds)
     if code != 0:
         raise Refused("debconf-set-selections failed:\n" + output[-2000:])
@@ -1288,6 +1292,56 @@ def cmd_webmail(args):
     out({"ok": True, "installed": True, **webmail_status(), "output": log[-3000:]})
 
 
+
+# --------------------------------------------------------------------------
+# Mail service on/off (mail, accounts and databases are always kept)
+# --------------------------------------------------------------------------
+MAIL_SERVICES = ["postfix", "dovecot", "opendkim"]  # stop in this order, start in reverse
+
+
+def mail_units():
+    """The mail services this server has (OpenDKIM may be missing)."""
+    units = []
+    for svc in MAIL_SERVICES:
+        _, listed = run(["systemctl", "list-unit-files", f"{svc}.service", "--no-legend"], timeout=15)
+        if listed.strip():
+            units.append(svc)
+    return units
+
+
+def mail_service_status():
+    services = {}
+    for svc in mail_units():
+        _, active = run(["systemctl", "is-active", svc], timeout=15)
+        _, enabled = run(["systemctl", "is-enabled", svc], timeout=15)
+        services[svc] = {"active": active.strip() == "active", "enabled": enabled.strip() == "enabled"}
+    return {"services": services, "on": bool(services) and all(v["active"] for v in services.values()), "webmail": webmail_status()["installed"]}
+
+
+def cmd_mail_service(args):
+    action = args[0] if args else "status"
+    if action == "status":
+        out({"ok": True, **mail_service_status()})
+    if action not in ("on", "off"):
+        raise Refused("usage: mail-service status|on|off")
+    steps = []
+    if action == "off":
+        for svc in mail_units():  # postfix first: stop accepting mail before the rest
+            code, output = run(["systemctl", "disable", "--now", svc], timeout=120)
+            steps.append(f"{svc}: " + ("stopped and disabled" if code == 0 else "failed: " + output[-300:]))
+        if webmail_status()["installed"]:
+            # remove, never purge: /etc/roundcube and its database stay for "on".
+            env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+            p = subprocess.run(["apt-get", "remove", "-y", *WEBMAIL_PACKAGES], capture_output=True, text=True, timeout=600, env=env)
+            steps.append("roundcube: " + ("removed (config and database kept)" if p.returncode == 0 else "remove failed: " + ((p.stdout or "") + (p.stderr or ""))[-1500:]))
+    else:
+        for svc in reversed(mail_units()):  # opendkim and dovecot before postfix hands them mail
+            code, output = run(["systemctl", "enable", "--now", svc], timeout=120)
+            steps.append(f"{svc}: " + ("enabled and started" if code == 0 else "failed: " + output[-300:]))
+    state = mail_service_status()
+    out({"ok": True, "steps": steps, **state})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1305,6 +1359,7 @@ COMMANDS = {
     "mail-usage": cmd_mail_usage,
     "mail-host": cmd_mail_host,
     "webmail": cmd_webmail,
+    "mail-service": cmd_mail_service,
     "mailbox-purge": cmd_mailbox_purge,
     "mail-queue": cmd_mail_queue,
     "mail-queue-action": cmd_mail_queue_action,

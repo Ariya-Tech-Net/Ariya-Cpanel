@@ -264,6 +264,23 @@
       ]
     },
     {
+      "id": "mail-service",
+      "title": "Turn the mail service off or on",
+      "image": "mail-service.png",
+      "intro": "If this server should not handle mail for a while, turn the mail service off. Nothing is deleted, and turning it back on restores everything.",
+      "steps": [
+        "Open Settings → Panel settings.",
+        "Switch Mail service enabled off and click Save settings.",
+        "The panel works in the background: it disables the webmail sites, stops and disables Postfix, Dovecot and OpenDKIM, and removes the Roundcube program. Follow the progress on Email → Email domains, which also shows THE MAIL SERVICE IS OFF while it is off.",
+        "To turn it back on, switch Mail service enabled on and save. The services start again, Roundcube is reinstalled on its old settings and database, and the webmail sites are enabled."
+      ],
+      "tips": [
+        "Kept while off: mailboxes and their mail, accounts and passwords, forwarders, DKIM keys, Roundcube's settings and database, and the webmail site records.",
+        "While off, the server neither receives nor sends mail. Mail sent to your domains waits on the senders' servers (usually for up to 5 days) and arrives after you turn it back on.",
+        "Apps on this server that send mail through it cannot send while it is off."
+      ]
+    },
+    {
       "id": "services",
       "title": "Services and Node apps (pm2)",
       "image": "services.png",
@@ -384,6 +401,10 @@
     {
       "q": "Webmail says it cannot connect, or the certificate is wrong.",
       "a": "Check that mail.<domain> points at this server (the mail. A column on Email domains), then open the domain and click Secure mail.<domain>."
+    },
+    {
+      "q": "Does turning the mail service off delete any email?",
+      "a": "No. Only the running services stop and the Roundcube program is removed; mailboxes, accounts, aliases, keys and all databases stay. Turning it on brings everything back."
     }
   ]
 }

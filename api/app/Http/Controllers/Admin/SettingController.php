@@ -21,6 +21,7 @@ class SettingController extends Controller
             'mail_host' => ['required', SiteController::DOMAIN],
             'certbot_email' => 'required|email',
             'dmarc_policy' => 'required|in:none,quarantine,reject',
+            'mail_enabled' => 'nullable|boolean',
         ]);
 
         foreach (['server_ip', 'mail_host', 'certbot_email', 'dmarc_policy'] as $key) {
@@ -43,6 +44,21 @@ class SettingController extends Controller
                 $settings->set('cloudflare_token', $previous);
                 return response()->json(['message' => 'The Cloudflare token was rejected: ' . $e->getMessage(),
                     'errors' => ['cloudflare_token' => [$e->getMessage()]]], 422);
+            }
+        }
+        // The mail service switch runs in the background (Roundcube is removed or
+        // reinstalled); Email → Email domains shows its progress.
+        $webmail = app(\App\Services\Webmail::class);
+        $current = $webmail->mailOn();
+        if ($request->has('mail_enabled') && $current !== null && $request->boolean('mail_enabled') !== $current) {
+            try {
+                $webmail->start(false, $request->user()?->id, $request->boolean('mail_enabled') ? 'on' : 'off');
+                $settings->set('mail_enabled', $request->boolean('mail_enabled') ? '1' : '0');
+                $note .= $request->boolean('mail_enabled')
+                    ? ' Turning the mail service on in the background — follow it on Email → Email domains.'
+                    : ' Turning the mail service off in the background (mail and databases are kept) — follow it on Email → Email domains.';
+            } catch (\App\Services\HelperException $e) {
+                return response()->json(['message' => $e->getMessage()], 422);
             }
         }
         Activity::log('settings.update', null, true, trim($note) ?: null);

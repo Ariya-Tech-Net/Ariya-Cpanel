@@ -537,6 +537,10 @@ class ServerRepository
             ->title('Panel settings')
             ->actionButton('Save settings')
             ->addMany([
+                DynamicInput::boolean('mail_enabled', 'Mail service enabled')->value(app(\App\Services\Webmail::class)->mailOn() ?? true)->optional()->colSpan(2)
+                    ->helper('Off stops and disables Postfix, Dovecot and OpenDKIM, removes Roundcube and disables the webmail sites. '
+                        . 'Mailboxes, accounts, aliases, DKIM keys, Roundcube\'s settings and every database are kept, and turning it back on restores them. '
+                        . 'While off, this server neither receives mail nor sends it (apps that send through it too).'),
                 DynamicInput::password('cloudflare_token', 'Cloudflare API token')->optional()
                     ->helper($this->cloudflare->configured()
                         ? 'A token is saved (encrypted). Leave empty to keep it; type a new one to replace it.'
