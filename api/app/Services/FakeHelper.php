@@ -26,6 +26,13 @@ class FakeHelper
             'site-apply' => ['ok' => true, 'config' => '/etc/nginx/sites-available/cpanel/' . ($input['domain'] ?? '') . '.conf',
                 'enabled' => $input['enabled'] ?? true, 'nginx_test' => $nginxOk],
             'site-adopt' => $this->adopt($input['file'] ?? ''),
+            'site-git' => ($input['action'] ?? '') === 'clone' && str_contains((string) ($input['url'] ?? ''), 'missing')
+                ? ['ok' => false, 'error' => "git clone failed: Cloning into '/var/www/hosted/" . ($input['domain'] ?? '') . "/public_html'...\nremote: Repository not found.\nfatal: repository not found"]
+                : ['ok' => true, 'repo' => true, 'commit' => substr(sha1((string) microtime(true)), 0, 7), 'subject' => 'Update landing page',
+                    'date' => now()->toDateTimeString(), 'branch' => $input['branch'] ?? 'main',
+                    'output' => ($input['action'] ?? '') === 'clone'
+                        ? "\$ git clone --single-branch -- " . preg_replace('#(https?://)[^/@\s]+@#', '$1***@', (string) ($input['url'] ?? '')) . " /var/www/hosted/" . ($input['domain'] ?? '') . "/public_html\nCloning into '/var/www/hosted/" . ($input['domain'] ?? '') . "/public_html'..."
+                        : "\$ git pull --ff-only\nUpdating 3f2a9c1..8b7d4e0\nFast-forward\n index.html | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)"],
             'site-remove' => str_ends_with($args[0] ?? '', 'demo-company.com')
                 ? ['ok' => true, 'released_to' => '/etc/nginx/sites-available/' . $args[0]] : ['ok' => true],
             'cert-delete', 'dkim-remove', 'mailbox-purge', 'mail-queue-action' => ['ok' => true],

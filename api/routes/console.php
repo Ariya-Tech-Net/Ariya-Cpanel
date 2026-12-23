@@ -103,3 +103,38 @@ Artisan::command('panel:update {--by=} {--auto}', function (App\Services\Updater
 
 Illuminate\Support\Facades\Schedule::command('panel:check-update')->hourlyAt(17)->withoutOverlapping();
 Illuminate\Support\Facades\Schedule::command('panel:update --auto')->dailyAt('04:23')->withoutOverlapping(120);
+
+// ---- Deploy scripts (all.sh) ------------------------------------------------------
+// Started detached by Run / Run all on the Deploy scripts screen; runs the queue one
+// script at a time and records each result in the activity log.
+Artisan::command('panel:run-scripts {--by=}', function (App\Services\DeployScripts $scripts) {
+    $by = $this->option('by') ? (int) $this->option('by') : null;
+    $state = $scripts->state();
+    $state['pid'] = getmypid();
+    $scripts->writeState($state);
+
+    while ($id = array_shift($state['queue'])) {
+        $script = $scripts->find($id);
+        if (! $script) {
+            $state['results'][$id] = ['status' => 'failed', 'message' => 'The script is gone.', 'finished_at' => now()->toIso8601String()];
+            continue;
+        }
+        $state['current'] = $id;
+        $state['results'][$id] = ['status' => 'running', 'started_at' => now()->toIso8601String()];
+        $scripts->writeState($state);
+
+        $r = $scripts->run($script);
+
+        $state['results'][$id] = ['status' => $r['ok'] ? 'succeeded' : 'failed', 'started_at' => $state['results'][$id]['started_at'],
+            'finished_at' => now()->toIso8601String(), 'ms' => $r['ms'], 'exit' => $r['code'], 'by' => $by];
+        $state['current'] = null;
+        $scripts->writeState($state);
+
+        App\Services\Activity::as($by);
+        App\Services\Activity::trace("cd {$script['dir']} && bash all.sh", $r['ok'], preg_replace('/^\$ [^\n]*\n/', '', $scripts->log($id, 60000)), $r['ms']);
+        App\Services\Activity::log('script.run', $script['project'], $r['ok'], $r['ok'] ? null : "exit code {$r['code']}");
+        $this->info(($r['ok'] ? '✔ ' : '✘ ') . $script['project']);
+    }
+    $state['running'] = false;
+    $scripts->writeState($state);
+})->purpose('Run the queued deploy scripts (all.sh)');

@@ -18,6 +18,7 @@ class PanelSidebar
                 SidebarItem::make('', 'Domains', LucideIcons::Globe)->children(
                     SidebarItem::make('/sites', 'Sites', LucideIcons::Globe),
                     SidebarItem::make('/server-sites', 'All nginx sites', LucideIcons::Server),
+                    SidebarItem::make('/deploy-scripts', 'Deploy scripts', LucideIcons::Rocket),
                     SidebarItem::make('/dns', 'DNS zones', LucideIcons::Network),
                 ),
                 SidebarItem::make('/certificates', 'SSL certificates', LucideIcons::Lock),

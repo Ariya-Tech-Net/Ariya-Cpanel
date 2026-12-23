@@ -42,7 +42,19 @@ class SiteForm extends ResourceForm
             DynamicInput::number('max_body_mb', 'Max upload size (MB)')->value($model?->max_body_mb ?? 64)->required(),
             DynamicInput::boolean('force_https', 'Redirect HTTP to HTTPS when SSL is on')->value($model?->force_https ?? true)->optional(),
             DynamicInput::boolean('enabled', 'Site enabled')->value($model?->enabled ?? true)->optional(),
+            DynamicInput::text('web_dir', 'Web folder inside public_html')->value($model?->web_dir)->placeholder('e.g. public, dist')->optional()
+                ->helper('Leave empty to serve public_html itself. Laravel: public — a built front end: dist.'),
         ];
+
+        if ($model === null || $model->git_url || ! $model->isCustom()) {
+            $fields[] = DynamicInput::text('git_url', 'Clone from Git (optional)')->optional()
+                ->placeholder($model?->gitUrlMasked() ?? 'https://github.com/owner/repo.git')
+                ->helper($model?->git_url
+                    ? 'Saved: ' . $model->gitUrlMasked() . '. Leave empty to keep it; type a new URL to change where Pull fetches from.'
+                    : 'Cloned into public_html when the site is created; Pull latest on the site page updates it. '
+                    . 'Private repository: https://<user>:<token>@github.com/owner/repo.git (stored encrypted), or a git@ URL the server\'s SSH key can read.');
+            $fields[] = DynamicInput::text('git_branch', 'Branch')->value($model?->git_branch)->placeholder('default branch')->optional();
+        }
 
         if ($model === null) {
             $fields[] = DynamicInput::boolean('create_dns', 'Create the DNS A record in Cloudflare')->value(true)->optional();

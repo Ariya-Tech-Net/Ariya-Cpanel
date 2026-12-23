@@ -24,6 +24,10 @@ encrypted request and response payloads.
 - **Services & pm2**: reload or restart nginx, PHP-FPM, MariaDB, Postfix, Dovecot and
   more. List the pm2 apps with port, status, uptime, CPU and memory; restart, start,
   stop, and read their logs.
+- **Git sites**: clone a repository into a new site (private ones with an encrypted
+  token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
+- **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*
+  (one at a time, live log, activity log).
 - **Action logs**: every change is in the activity log with who, when and from which IP,
   and a log page showing each server command it ran (nginx -t, systemctl, certbot, pm2,
   Cloudflare) with its exact output and timing.

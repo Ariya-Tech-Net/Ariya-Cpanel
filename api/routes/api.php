@@ -26,6 +26,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('dynamic-page', DynamicPageController::class)->name('dynamic-page');
         Route::get('home', HomeController::class)->name('home');
         Route::get('server-status', [ServerController::class, 'status'])->name('server-status');
+        Route::post('deploy-scripts/run-all', [\App\Http\Controllers\Admin\DeployScriptController::class, 'runAll'])->name('scripts.run-all');
+        Route::post('deploy-scripts/{id}/run', [\App\Http\Controllers\Admin\DeployScriptController::class, 'run'])->where('id', '[a-f0-9]{12}')->name('scripts.run');
         Route::get('update', [\App\Http\Controllers\Admin\UpdateController::class, 'status'])->name('update.status');
         Route::post('update', [\App\Http\Controllers\Admin\UpdateController::class, 'start'])->name('update.start');
         Route::post('update/check', [\App\Http\Controllers\Admin\UpdateController::class, 'check'])->name('update.check');
@@ -39,6 +41,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('sites/{site}/ssl', [SiteController::class, 'ssl'])->name('sites.ssl');
         Route::post('sites/{site}/dns', [SiteController::class, 'dns'])->name('sites.dns');
         Route::post('sites/{site}/toggle', [SiteController::class, 'toggle'])->name('sites.toggle');
+        Route::post('sites/{site}/git', [SiteController::class, 'git'])->name('sites.git');
         Route::get('server-sites', [ServerController::class, 'serverSites'])->name('server-sites.index');
         Route::post('server-sites/import-all', [ServerController::class, 'importAll'])->name('server-sites.import-all');
         Route::post('server-sites/{file}/import', [ServerController::class, 'import'])->where('file', '[A-Za-z0-9._\-]+')->name('server-sites.import');

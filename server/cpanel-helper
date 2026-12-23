@@ -23,6 +23,7 @@ Install (done by server/setup-root.sh):
 import glob
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -63,7 +64,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -163,6 +164,17 @@ def nginx_reload():
 # Sites
 # --------------------------------------------------------------------------
 
+def web_dir(value):
+    """Optional folder inside public_html that nginx serves (e.g. public, dist, build/web)."""
+    value = str(value or "").strip().strip("/")
+    if not value:
+        return ""
+    parts = value.split("/")
+    if len(value) > 100 or len(parts) > 4 or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", p) or p == ".." for p in parts):
+        raise Refused("web folder must be a relative path such as public or dist")
+    return value
+
+
 def site_paths(dom):
     return (
         os.path.join(CONF["nginx_available"], dom + ".conf"),
@@ -192,6 +204,8 @@ def render_vhost(cfg):
     dom = cfg["domain"]
     names = " ".join([dom] + cfg["aliases"])
     root = os.path.join(CONF["sites_root"], dom, "public_html")
+    if cfg.get("web_dir"):
+        root = os.path.join(root, cfg["web_dir"])
     log = f"/var/log/nginx/{dom}"
     body_size = f"{cfg['max_body_mb']}M"
 
@@ -494,6 +508,7 @@ def cmd_site_apply(_args):
         "max_body_mb": int(data.get("max_body_mb", 64)),
         "enabled": bool(data.get("enabled", True)),
         "spa": bool(data.get("spa", False)),
+        "web_dir": web_dir(data.get("web_dir")),
     }
     if cfg["type"] == "custom":
         return apply_custom(cfg, data)
@@ -980,7 +995,107 @@ def cmd_service(args):
     out({"ok": True, "service": svc, "action": action, "state": state.strip(), "output": "\n\n".join(log)})
 
 
+# --------------------------------------------------------------------------
+# Git: clone a repository into a site's public_html, pull updates
+# --------------------------------------------------------------------------
+# git runs as the site owner (never root), only over https or ssh, without a
+# terminal prompt, and credentials in https URLs are masked in every answer.
+
+GIT_URL = re.compile(r"^(?:https://[^\s'\"\\]+|ssh://[^\s'\"\\]+|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+)$")
+GIT_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+
+
+def mask_url(text):
+    return re.sub(r"(https?://)[^/@\s]+@", r"\1***@", text or "")
+
+
+def git_as_owner(args, cwd, timeout=600):
+    owner = CONF["site_owner"]
+    try:
+        home = pwd.getpwnam(owner).pw_dir
+    except KeyError:
+        raise Refused(f"site owner {owner} does not exist")
+    env = ["env", "-i", f"HOME={home}", "PATH=/usr/local/bin:/usr/bin:/bin", "GIT_TERMINAL_PROMPT=0",
+           "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new",
+           "LC_ALL=C"]
+    try:
+        code, output = run(["runuser", "-u", owner, "--", *env, "git", "-C", cwd, *args], timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, "git timed out"
+    return code == 0, mask_url(output).strip()
+
+
+def cmd_site_git(_args):
+    data = read_stdin_json()
+    dom = domain(data.get("domain"))
+    action = str(data.get("action", ""))
+    _, _, site_dir = site_paths(dom)
+    public = os.path.join(site_dir, "public_html")
+    if not os.path.isdir(public):
+        raise Refused("the site has no public_html; create the site first")
+    is_repo = os.path.isdir(os.path.join(public, ".git"))
+    log = []
+
+    if action == "clone":
+        url = str(data.get("url") or "").strip()
+        branch = str(data.get("branch") or "").strip()
+        if len(url) > 500 or url.startswith("-") or not GIT_URL.match(url):
+            raise Refused("repository URL must be https://…, ssh://… or git@host:owner/repo.git")
+        if branch and (branch.startswith("-") or ".." in branch or not GIT_BRANCH.match(branch)):
+            raise Refused("invalid branch name")
+        if is_repo:
+            raise Refused("public_html is already a git checkout — use pull")
+        entries = os.listdir(public)
+        placeholder = os.path.join(public, "index.html")
+        if entries == ["index.html"]:
+            with open(placeholder, encoding="utf-8", errors="replace") as fh:
+                if "created with Ariya Panel" in fh.read():
+                    os.unlink(placeholder)
+                    entries = []
+        if entries:
+            raise Refused("public_html is not empty (" + ", ".join(sorted(entries)[:5]) + ") — empty it first, or pull into an existing checkout")
+        run(["chown", f"{CONF['site_owner']}:{CONF['site_owner']}", public])
+        args = ["clone", "--single-branch"] + (["--branch", branch] if branch else []) + ["--", url, public]
+        log.append("$ git " + " ".join(mask_url(a) for a in args))
+        ok, output = git_as_owner(args, site_dir)
+        log.append(output or "(no output)")
+        if not ok:
+            # Leave the folder as it was: empty, with the placeholder page back.
+            for entry in os.listdir(public):
+                path = os.path.join(public, entry)
+                shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+            write_atomic(placeholder, placeholder_page(dom))
+            run(["chown", f"{CONF['site_owner']}:{CONF['site_owner']}", placeholder])
+            raise Refused("git clone failed: " + output[-1500:])
+    elif action == "pull":
+        if not is_repo:
+            raise Refused("public_html is not a git checkout — clone a repository first")
+        url = str(data.get("url") or "").strip()
+        if url:
+            # The site's repository URL may have been changed in the panel: fetch from it.
+            if len(url) > 500 or url.startswith("-") or not GIT_URL.match(url):
+                raise Refused("repository URL must be https://…, ssh://… or git@host:owner/repo.git")
+            git_as_owner(["remote", "set-url", "origin", url], public, 30)
+        log.append("$ git pull --ff-only")
+        ok, output = git_as_owner(["pull", "--ff-only"], public)
+        log.append(output or "(no output)")
+        if not ok:
+            raise Refused("git pull failed: " + output[-1500:])
+    elif action == "status":
+        if not is_repo:
+            out({"ok": True, "repo": False})
+    else:
+        raise Refused("action must be clone, pull or status")
+
+    _, head = git_as_owner(["log", "-1", "--format=%h%x09%s%x09%ci"], public, 30)
+    _, branch_now = git_as_owner(["rev-parse", "--abbrev-ref", "HEAD"], public, 30)
+    commit, subject, date = (head.split("\t") + ["", "", ""])[:3]
+    out({"ok": True, "repo": True, "commit": commit, "subject": subject, "date": date, "branch": branch_now,
+         "output": "\n".join(log)})
+
+
 COMMANDS = {
+    "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
     "site-remove": cmd_site_remove,
     "site-adopt": cmd_site_adopt,

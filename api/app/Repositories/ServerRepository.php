@@ -159,6 +159,88 @@ class ServerRepository
         return $page;
     }
 
+    /** Deploy scripts: every project's all.sh, with Run / Run all and each one's last result. */
+    public function deployScriptsPage(): DynamicShow
+    {
+        $scripts = app(\App\Services\DeployScripts::class);
+        $list = $scripts->list();
+        $state = $scripts->state();
+        $colors = ['Running…' => BadgeColor::Amber, 'Queued' => BadgeColor::Blue, 'OK' => BadgeColor::Green, 'Failed' => BadgeColor::Red, 'Never run' => BadgeColor::Gray];
+
+        $rows = array_map(function (array $s) use ($state) {
+            $r = $state['results'][$s['id']] ?? null;
+            $status = match ($r['status'] ?? null) {
+                'running' => 'Running…', 'queued' => 'Queued', 'succeeded' => 'OK', 'failed' => 'Failed', default => 'Never run',
+            };
+
+            return [
+                'id' => $s['id'],
+                'project' => $s['project'],
+                'path' => $s['path'],
+                'status' => $status,
+                'last' => isset($r['finished_at']) ? \Carbon\Carbon::parse($r['finished_at'])->diffForHumans() : (isset($r['started_at']) ? 'started ' . \Carbon\Carbon::parse($r['started_at'])->diffForHumans() : '—'),
+                'took' => isset($r['ms']) ? ActivityTable::took($r['ms']) : '—',
+                'actions' => array_values(array_filter([
+                    ! $state['running'] ? (new ColumnAction(link: route('admin.scripts.run', $s['id']), iconName: LucideIcons::Play,
+                        label: 'Run', tailwindClasses: TailwindClasses::TextSuccess))->method(FormMethods::Post)->tooltip('Run ' . $s['project'] . '/all.sh')->toArray() : null,
+                    (new ColumnAction(link: "/deploy-scripts/{$s['id']}", iconName: LucideIcons::ScrollText))->tooltip('Script and log')->toArray(),
+                ])),
+            ];
+        }, $list);
+
+        $running = $state['running'] ? ($scripts->find((string) $state['current'])['project'] ?? 'starting') : null;
+
+        return DynamicShow::make('Deploy scripts',
+            'Each project\'s all.sh (git pull, install, build, reload). They run as the panel user, one at a time, in the background. '
+            . 'Folders scanned: ' . implode(', ', $scripts->roots()) . '.', LucideIcons::Rocket)
+            ->actions(array_values(array_filter([
+                $list && ! $state['running'] ? ShowAction::link('Run all (' . count($list) . ')', route('admin.scripts.run-all'), LucideIcons::Play,
+                    FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ShowAction::link('Refresh', '/deploy-scripts', LucideIcons::RefreshCw),
+            ])))
+            ->section(TableSection::make($running ? "Running now: {$running}" : 'Projects', LucideIcons::FolderGit2,
+                'No all.sh found. Put one in a project folder (or its api/, nuxt/ … folders) to deploy it from here.')
+                ->columns([
+                    ShowColumn::make('project', 'Project'),
+                    ShowColumn::badge('status', 'Last run', $colors),
+                    ShowColumn::make('last', 'When'),
+                    ShowColumn::make('took', 'Took'),
+                    ShowColumn::make('path', 'Script'),
+                    ShowColumn::actions(),
+                ])
+                ->rows($rows)
+                ->sortableColumns([]));
+    }
+
+    /** One deploy script: its content and the output of its last run. */
+    public function deployScriptPage(string $id): DynamicShow
+    {
+        $scripts = app(\App\Services\DeployScripts::class);
+        $s = $scripts->find($id) ?? abort(404);
+        $state = $scripts->state();
+        $r = $state['results'][$id] ?? null;
+        $pre = fn (string $text) => '<pre style="white-space:pre-wrap;word-break:break-word;max-height:40rem;overflow:auto;font-size:12px;line-height:1.55;margin:0">' . e($text) . '</pre>';
+        $log = $scripts->log($id);
+        $content = $scripts->fake() ? "cd nuxt\nbash all.sh\ncd ../api\nbash all.sh\n" : (string) @file_get_contents($s['path'], false, null, 0, 20000);
+
+        return DynamicShow::make($s['project'] . '/all.sh', $s['path'], LucideIcons::Rocket)
+            ->actions(array_values(array_filter([
+                ! $state['running'] ? ShowAction::link('Run now', route('admin.scripts.run', $id), LucideIcons::Play, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ShowAction::link('Refresh', "/deploy-scripts/{$id}", LucideIcons::RefreshCw),
+                ShowAction::link('All deploy scripts', '/deploy-scripts', LucideIcons::ArrowLeft),
+            ])))
+            ->section(KeyValueSection::make(($r['status'] ?? '') === 'running' ? 'Log (running… refresh to follow)' : 'Last run log', LucideIcons::Terminal)->addMany(array_filter([
+                $r && isset($r['finished_at']) ? ShowField::badge('Result', $r['status'] === 'succeeded' ? 'OK' : 'Failed', $r['status'] === 'succeeded' ? BadgeColor::Green : BadgeColor::Red) : null,
+                $r && isset($r['finished_at']) ? ShowField::text('Finished', \Carbon\Carbon::parse($r['finished_at'])->diffForHumans() . (isset($r['ms']) ? ' — took ' . ActivityTable::took($r['ms']) : '')) : null,
+                ShowField::html('Output', $log !== '' ? $pre($log) : '<p style="margin:0;color:#6b7280">Not run from the panel yet.</p>')->colSpan(2),
+            ])))
+            ->section(KeyValueSection::make('Script', LucideIcons::FileCode)->addMany([
+                ShowField::html('all.sh', $pre($content))->colSpan(2),
+                ShowField::text('Runs in', $s['dir']),
+                ShowField::dateTime('Last changed', date('Y-m-d H:i:s', $s['modified'])),
+            ]));
+    }
+
     /** Updates screen: installed vs latest, what changed, automatic updates, last run's log. */
     public function updatesPage(): DynamicShow
     {

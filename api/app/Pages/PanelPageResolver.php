@@ -82,6 +82,8 @@ class PanelPageResolver implements PageResolver
 
             // ---- Server ------------------------------------------------------
             'services' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->servicesPage())),
+            'deploy-scripts/{id}' => fn ($id) => preg_match('/^[a-f0-9]{12}$/', $id)
+                ? $this->page(DynamicPage::show(app(ServerRepository::class)->deployScriptPage($id))) : null,
             'services/pm2/{id}/logs' => fn ($id) => ctype_digit($id) && ($p = app(ServerRepository::class)->pm2LogsPage((int) $id))
                 ? $this->page(DynamicPage::show($p)) : null,
             'activity' => fn () => $this->table(new ActivityTable, 'Activity log', LucideIcons::History, 'Every change made through the panel. Open an entry for its full log.'),
@@ -90,6 +92,7 @@ class PanelPageResolver implements PageResolver
             'admins' => fn () => $this->table(new AdminTable, 'Admins', LucideIcons::Users),
             'admins/create' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm())),
             'admins/{id}/edit' => fn ($id) => ($a = Admin::find($id)) ? $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm($a))) : null,
+            'deploy-scripts' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->deployScriptsPage())),
             'updates' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->updatesPage())),
             'settings' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->settingsForm())),
         ];

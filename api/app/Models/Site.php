@@ -14,7 +14,10 @@ class Site extends Model
     protected $fillable = [
         'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
         'force_https', 'max_body_mb', 'enabled', 'notes', 'last_error', 'nginx_config', 'imported_from',
+        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir',
     ];
+
+    protected $hidden = ['git_url'];
 
     protected function casts(): array
     {
@@ -26,6 +29,8 @@ class Site extends Model
             'enabled' => 'boolean',
             'proxy_port' => 'integer',
             'max_body_mb' => 'integer',
+            'git_url' => 'encrypted',
+            'git_pulled_at' => 'datetime',
         ];
     }
 
@@ -52,7 +57,7 @@ class Site extends Model
             return preg_match('/^\s*root\s+([^;]+);/m', $text, $m) ? trim($m[1]) : 'custom nginx config';
         }
 
-        return $this->type === 'proxy' ? "127.0.0.1:{$this->proxy_port}" : $this->documentRoot();
+        return $this->type === 'proxy' ? "127.0.0.1:{$this->proxy_port}" : $this->webRoot();
     }
 
     /**
@@ -78,6 +83,18 @@ class Site extends Model
         return rtrim(config('panel.sites_root'), '/') . '/' . $this->domain . '/public_html';
     }
 
+    /** The folder nginx serves: public_html, or a folder inside it (public, dist…). */
+    public function webRoot(): string
+    {
+        return $this->documentRoot() . ($this->web_dir ? '/' . $this->web_dir : '');
+    }
+
+    /** The repository URL with any password or token hidden. */
+    public function gitUrlMasked(): ?string
+    {
+        return $this->git_url ? preg_replace('#(https?://)[^/@\s]+@#', '$1***@', $this->git_url) : null;
+    }
+
     /** What the root helper's `site-apply` takes on stdin. */
     public function helperPayload(): array
     {
@@ -92,6 +109,7 @@ class Site extends Model
             'force_https' => $this->force_https,
             'max_body_mb' => $this->max_body_mb,
             'enabled' => $this->enabled,
+            'web_dir' => $this->web_dir,
             ...($this->isCustom() ? ['config' => $this->nginx_config] : []),
         ];
     }

@@ -17,7 +17,7 @@ return [
         'mode' => env('PANEL_HELPER_MODE', 'sudo'),
         'path' => env('PANEL_HELPER_PATH', '/usr/local/sbin/cpanel-helper'),
         // HELPER_VERSION in server/cpanel-helper that this code expects.
-        'version' => 3,
+        'version' => 4,
     ],
 
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.
@@ -37,6 +37,12 @@ return [
     'dmarc_policy' => env('PANEL_DMARC_POLICY', 'quarantine'),
 
     // The panel user's pm2 (Services → Node apps). deploy.sh fills these in.
+    // Folders whose projects' all.sh deploy scripts the panel lists (comma-separated).
+    // Empty: the folder the panel is installed in (e.g. /var/www/sites) and sites_root.
+    'scripts' => [
+        'roots' => array_filter(explode(',', (string) env('PANEL_SCRIPT_ROOTS', ''))),
+    ],
+
     'pm2' => [
         'bin' => env('PANEL_PM2_BIN') ?: 'pm2',
         'home' => env('PANEL_PM2_HOME') ?: (getenv('HOME') ?: '/root') . '/.pm2',

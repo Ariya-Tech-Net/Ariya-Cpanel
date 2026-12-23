@@ -42,12 +42,18 @@ class SiteController extends Controller
             'max_body_mb' => 'required|integer|between:1,2048',
             'enabled' => 'nullable|boolean',
             'notes' => 'nullable|string|max:2000',
+            'web_dir' => ['nullable', 'string', 'max:100', 'regex:#^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*){0,3}$#', 'not_regex:#(^|/)\.\.(/|$)#'],
+            'git_url' => ['nullable', 'string', 'max:500', 'regex:#^(https://\S+|ssh://\S+|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+)$#'],
+            'git_branch' => ['nullable', 'string', 'max:100', 'regex:#^[A-Za-z0-9._/][A-Za-z0-9._/-]*$#', 'not_regex:#\.\.#'],
         ];
     }
 
     private function normalize(Request $request): void
     {
         $request->merge([
+            'web_dir' => trim((string) $request->input('web_dir'), " /") ?: null,
+            'git_url' => trim((string) $request->input('git_url')) ?: null,
+            'git_branch' => trim((string) $request->input('git_branch')) ?: null,
             'domain' => strtolower(trim((string) $request->input('domain'), " \t\n\r./")),
             'aliases' => array_values(array_filter(array_map(fn ($a) => strtolower(trim((string) $a, " ./")), (array) $request->input('aliases', [])))),
         ]);
@@ -104,6 +110,11 @@ class SiteController extends Controller
     public function dns(Site $site): JsonResponse
     {
         return response()->json(['message' => $this->sites->pointDns($site)]);
+    }
+
+    public function git(Site $site): JsonResponse
+    {
+        return response()->json(['message' => $this->sites->git($site)]);
     }
 
     public function toggle(Site $site): JsonResponse

@@ -67,6 +67,9 @@ class SiteRepository
             'max_body_mb' => $data['max_body_mb'] ?? 64,
             'enabled' => (bool) ($data['enabled'] ?? true),
             'notes' => $data['notes'] ?? null,
+            'web_dir' => $data['web_dir'] ?? null,
+            'git_url' => $data['git_url'] ?? null,
+            'git_branch' => $data['git_branch'] ?? null,
         ]);
 
         try {
@@ -78,6 +81,16 @@ class SiteRepository
         }
         Activity::log('site.create', $site->domain);
         $report = ['Site created and nginx reloaded.'];
+
+        if ($site->git_url) {
+            // A failed clone keeps the site (with its placeholder page): fix the URL and use Clone on the site page.
+            try {
+                $report[] = $this->git($site);
+            } catch (HelperException $e) {
+                $report[] = 'Git clone failed — the site is created with its placeholder page; fix the URL in Edit, then Clone repository. '
+                    . preg_replace('/^git clone failed:\s*/', '', $e->getMessage());
+            }
+        }
 
         if (! empty($data['create_dns'])) {
             $report[] = $this->pointDns($site);
@@ -127,6 +140,38 @@ class SiteRepository
         return $site;
     }
 
+    /**
+     * Clone the site's repository into public_html (first time) or pull the latest
+     * commit (afterwards). git runs on the server as the site owner, never as root.
+     */
+    public function git(Site $site): string
+    {
+        abort_if(! $site->git_url || $site->isCustom(), 422, 'This site has no Git repository. Add one in Edit → Clone from Git.');
+        $cloned = (bool) $site->git_commit;
+        $action = $cloned ? 'pull' : 'clone';
+        try {
+            $r = $this->helper->call('site-git', [], ['domain' => $site->domain, 'action' => $action,
+                'url' => $site->git_url, 'branch' => $site->git_branch], 900);
+        } catch (HelperException $e) {
+            // Already a checkout (cloned by hand, or the commit was not recorded): pull instead.
+            if (! $cloned && str_contains($e->getMessage(), 'already a git checkout')) {
+                $r = $this->helper->call('site-git', [], ['domain' => $site->domain, 'action' => 'pull', 'url' => $site->git_url], 900);
+                $action = 'pull';
+            } else {
+                Activity::log("site.git-{$action}", $site->domain, false, $e->getMessage());
+                throw $e;
+            }
+        }
+        $site->forceFill([
+            'git_commit' => trim(($r['commit'] ?? '') . ' ' . ($r['subject'] ?? '')) ?: null,
+            'git_branch' => $site->git_branch ?: ($r['branch'] ?? null),
+            'git_pulled_at' => now(),
+        ])->save();
+        Activity::log("site.git-{$action}", $site->domain, true, $site->git_commit);
+
+        return ($action === 'clone' ? 'Cloned ' : 'Pulled ') . $site->gitUrlMasked() . ' — now at ' . ($r['commit'] ?? '?') . ' ' . ($r['subject'] ?? '') . '.';
+    }
+
     public function update(Site $site, array $data): Site
     {
         $before = $site->replicate();
@@ -149,7 +194,12 @@ class SiteRepository
             'max_body_mb' => $data['max_body_mb'] ?? 64,
             'enabled' => (bool) ($data['enabled'] ?? true),
             'notes' => $data['notes'] ?? null,
+            'web_dir' => $data['web_dir'] ?? null,
+            'git_branch' => $data['git_branch'] ?? null,
         ]);
+        if (! empty($data['git_url'])) {
+            $site->git_url = $data['git_url'];
+        }
 
         // A new alias is not on the certificate yet: serve plain HTTP for the site
         // rather than let nginx present a cert that does not cover the name.
@@ -266,6 +316,29 @@ class SiteRepository
         return (new SiteForm)->build($site);
     }
 
+    /** The project's all.sh for this site: by its folder, or for a proxy by the pm2 app on that port. */
+    private function deployScript(Site $site): ?array
+    {
+        $scripts = app(\App\Services\DeployScripts::class);
+        $target = $site->isCustom() ? $site->target() : ($site->type === 'proxy' ? '' : $site->documentRoot());
+        if ($found = $scripts->forPath($target)) {
+            return $found;
+        }
+        $port = $site->type === 'proxy' ? $site->proxy_port
+            : (preg_match('/proxy → https?:\/\/(?:127\.0\.0\.1|localhost):(\d+)/', $target, $m) ? (int) $m[1] : null);
+        if ($port) {
+            try {
+                $app = collect(app(\App\Services\Pm2::class)->list())->firstWhere('port', $port);
+
+                return $app ? $scripts->forPath($app['cwd'] ?? null) : null;
+            } catch (HelperException) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
     public function show(Site $site): DynamicShow
     {
         $cert = $site->ssl ? $this->certificates->find($site->cert_name ?: $site->domain) : null;
@@ -314,8 +387,12 @@ class SiteRepository
             : null;
 
         $show = DynamicShow::make($site->domain, $site->isCustom() ? 'Imported site (custom nginx config)' : ucfirst($site->type) . ' site', LucideIcons::Globe)
-            ->actions(array_filter([
+            ->actions(array_values(array_filter([
                 ShowAction::link('Edit', "/sites/{$site->id}/edit", LucideIcons::Pen),
+                $site->git_url && ! $site->isCustom()
+                    ? ShowAction::link($site->git_commit ? 'Pull latest' : 'Clone repository', route('admin.sites.git', $site), LucideIcons::GitBranch, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ($script = $this->deployScript($site))
+                    ? ShowAction::link('Run all.sh', route('admin.scripts.run', $script['id']), LucideIcons::Rocket, FormMethods::Post) : null,
                 ShowAction::link($site->isCustom() ? 'Issue / expand certificate' : ($site->ssl ? 'Renew / expand SSL' : 'Issue SSL'), route('admin.sites.ssl', $site), LucideIcons::Lock, FormMethods::Post, TailwindClasses::TextSuccess),
                 $this->cloudflare->configured()
                     ? ShowAction::link('Point DNS here', route('admin.sites.dns', $site), LucideIcons::Cloud, FormMethods::Post)
@@ -323,9 +400,17 @@ class SiteRepository
                 ShowAction::link($site->enabled ? 'Disable' : 'Enable', route('admin.sites.toggle', $site),
                     $site->enabled ? LucideIcons::PowerOff : LucideIcons::Power, FormMethods::Post,
                     $site->enabled ? TailwindClasses::TextWarning : TailwindClasses::TextSuccess),
-            ]))
-            ->section($details)
-            ->section($ssl);
+            ])))
+            ->section($details);
+        if ($site->git_url && ! $site->isCustom()) {
+            $show->section(KeyValueSection::make('Git', LucideIcons::GitBranch)->addMany([
+                ShowField::text('Repository', $site->gitUrlMasked()),
+                ShowField::text('Branch', $site->git_branch ?: 'default'),
+                ShowField::text('Current commit', $site->git_commit ?: 'Not cloned yet — click Clone repository'),
+                ShowField::text('Last pulled', $site->git_pulled_at?->diffForHumans() ?? '—'),
+            ]));
+        }
+        $show->section($ssl);
 
         return ($config ? $show->section($config) : $show)->section($log);
     }

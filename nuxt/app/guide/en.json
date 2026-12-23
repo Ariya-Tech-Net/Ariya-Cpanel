@@ -68,6 +68,24 @@
       ]
     },
     {
+      "id": "git",
+      "title": "Sites from a Git repository",
+      "image": "/guide/site-git.png",
+      "intro": "A site can take its files straight from a Git repository (GitHub, GitLab…) instead of an upload.",
+      "steps": [
+        "Open Domains → Sites → Add site and fill in the domain and type as usual.",
+        "In Clone from Git, paste the repository URL, e.g. https://github.com/owner/repo.git. Leave Branch empty for the default branch.",
+        "If the files to serve are in a folder of the repository, put it in Web folder inside public_html: public for Laravel, dist for a built front end.",
+        "Click Create site. The repository is cloned into the site's public_html, and the message shows the commit it is at.",
+        "Later, open the site and click Pull latest to fetch new commits. The Git section shows the repository, branch, current commit and when it was last pulled."
+      ],
+      "tips": [
+        "Private repository: use https://<user>:<token>@github.com/owner/repo.git with a read-only token. It is stored encrypted and shown as *** everywhere.",
+        "git runs as the site owner, never as root, and only over https or ssh.",
+        "The clone needs an empty public_html: a new site's placeholder page is removed for you. If the clone fails, the site stays with its placeholder; fix the URL in Edit and click Clone repository."
+      ]
+    },
+    {
       "id": "server-sites",
       "title": "Importing the server's existing sites",
       "image": "server-sites.png",
@@ -83,6 +101,23 @@
         "Default servers, wildcard servers (*.example.com) and the panel's own file have no Import button. They stay where they are on purpose.",
         "Import all reports each file it could not import and why; the other files are still imported.",
         "In an imported config, logs must stay in /var/log/nginx and includes under /etc/nginx or /etc/letsencrypt. The panel refuses other paths, because nginx opens those files as root."
+      ]
+    },
+    {
+      "id": "deploy-scripts",
+      "title": "Deploy scripts (all.sh)",
+      "image": "/guide/deploy-scripts.png",
+      "intro": "Projects deployed by hand usually have an all.sh that pulls, installs, builds and reloads them. Domains → Deploy scripts lists every one and runs it for you.",
+      "steps": [
+        "Open Domains → Deploy scripts. Every project folder with an all.sh is listed, or each of its parts (api, nuxt…) when only they have one.",
+        "Click Run on a row to deploy that project, or Run all to deploy every project one after another.",
+        "Click the log icon to see the script and the output of its last run. While it runs, click Refresh to follow it.",
+        "On a site's page, Run all.sh starts the script of the project that serves the site (found by its folder, or by the pm2 app on its port)."
+      ],
+      "tips": [
+        "Scripts run one at a time: two builds at once can run the server out of memory. Run is hidden while one is running.",
+        "They run as the panel user, with node, pnpm and pm2 from its nvm, in the script's own folder.",
+        "Every run is in the Activity log as script.run with its full output."
       ]
     },
     {
@@ -298,6 +333,10 @@
     {
       "q": "The Updates screen says the install is not a git checkout.",
       "a": "Self-update needs the panel folder to be a clone of the GitHub repository. Install with git clone (see the README) and updates work from the panel."
+    },
+    {
+      "q": "A deploy script is not listed.",
+      "a": "The panel looks for all.sh in each project folder of the folder the panel is installed in (for example /var/www/sites) and of the hosted sites' folder, and one level deeper (api/, nuxt/…). Set PANEL_SCRIPT_ROOTS in the API's .env to scan other folders."
     }
   ]
 }
