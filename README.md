@@ -67,7 +67,7 @@ sudo. Run the panel under a user you trust with the server, as you would with cP
 
 ```bash
 # 1. Get the code (as the user that will run the panel — not root)
-git clone https://github.com/AzizMel/ariya-cpanel.git /var/www/sites/cpanel
+git clone https://github.com/AzizMel/Ariya-CPanel.git /var/www/sites/cpanel
 cd /var/www/sites/cpanel
 
 # 2. Settings: domain, panel user, certbot email, DynamicUI credentials
