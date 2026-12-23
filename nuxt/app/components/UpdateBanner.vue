@@ -59,7 +59,7 @@ const mode = computed(() => {
 </script>
 
 <template>
-  <div v-if="mode" class="mx-4 mt-4 sm:mx-6 lg:mx-8">
+  <div v-if="mode" class="mx-4 mt-4 mb-6 sm:mx-6 lg:mx-8">
     <!-- A new version -->
     <div v-if="mode === 'available'" class="flex flex-wrap items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100">
       <RefreshCw class="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-300" />
