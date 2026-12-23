@@ -18,14 +18,16 @@ class SettingController extends Controller
             'cloudflare_token' => 'nullable|string|max:200',
             'cloudflare_remove' => 'nullable|boolean',
             'server_ip' => 'required|ipv4',
-            'mail_host' => ['required', SiteController::DOMAIN],
+            'mail_host' => [config('panel.mail') ? 'required' : 'nullable', SiteController::DOMAIN],
             'certbot_email' => 'required|email',
             'dmarc_policy' => 'required|in:none,quarantine,reject',
             'mail_enabled' => 'nullable|boolean',
         ]);
 
         foreach (['server_ip', 'mail_host', 'certbot_email', 'dmarc_policy'] as $key) {
-            $settings->set($key, $data[$key]);
+            if (isset($data[$key])) {
+                $settings->set($key, $data[$key]);
+            }
         }
 
         $note = '';
@@ -49,8 +51,8 @@ class SettingController extends Controller
         // The mail service switch runs in the background (Roundcube is removed or
         // reinstalled); Email → Email domains shows its progress.
         $webmail = app(\App\Services\Webmail::class);
-        $current = $webmail->mailOn();
-        if ($request->has('mail_enabled') && $current !== null && $request->boolean('mail_enabled') !== $current) {
+        $current = config('panel.mail') ? $webmail->mailOn() : null;
+        if (config('panel.mail') && $request->has('mail_enabled') && $current !== null && $request->boolean('mail_enabled') !== $current) {
             try {
                 $webmail->start(false, $request->user()?->id, $request->boolean('mail_enabled') ? 'on' : 'off');
                 $settings->set('mail_enabled', $request->boolean('mail_enabled') ? '1' : '0');

@@ -51,6 +51,12 @@ class ServerRepository
         'pdns' => 'DNS server (PowerDNS)',
     ];
 
+    /** A panel without email does not show (or restart) the mail services. */
+    public static function hiddenService(string $name): bool
+    {
+        return ! config('panel.mail') && in_array($name, ['postfix', 'dovecot', 'opendkim'], true);
+    }
+
     public function __construct(
         private readonly ServerHelper $helper,
         private readonly NginxInventory $inventory,
@@ -106,7 +112,8 @@ class ServerRepository
             ->map(fn ($c) => ['name' => $c['name'], 'days_left' => $c['days_left']])->values();
 
         try {
-            $mail = ['domains' => MailDomain::count(), 'accounts' => Mailbox::count(), 'forwarders' => Forwarder::count()];
+            $mail = config('panel.mail') ? ['domains' => MailDomain::count(), 'accounts' => Mailbox::count(), 'forwarders' => Forwarder::count()]
+                : ['domains' => null, 'accounts' => null, 'forwarders' => null];
         } catch (\Throwable) {
             $mail = ['domains' => null, 'accounts' => null, 'forwarders' => null];
         }
@@ -120,7 +127,8 @@ class ServerRepository
                 // Local development: show demo machine details, not the workstation's.
                 ? ['hostname' => 'demo-server', 'os' => 'Ubuntu 22.04.5 LTS', 'php' => '8.2.29', 'ip' => '203.0.113.10', 'mail_host' => 'mail.demo-company.com']
                 : []),
-            'services' => collect($status['services'] ?? [])->map(fn ($state, $name) => [
+            'features' => ['mail' => (bool) config('panel.mail')],
+            'services' => collect($status['services'] ?? [])->reject(fn ($s, $name) => self::hiddenService($name))->map(fn ($state, $name) => [
                 'name' => $name, 'label' => self::SERVICE_LABELS[$name] ?? $name, 'state' => $state,
             ])->values(),
             'helper_error' => $status['error'] ?? (($status['helper_version'] ?? 0) < config('panel.helper.version')
@@ -335,7 +343,7 @@ class ServerRepository
         $status = $this->status(true);
         $colors = ['active' => BadgeColor::Green, 'inactive' => BadgeColor::Gray, 'failed' => BadgeColor::Red];
 
-        $rows = collect($status['services'] ?? [])->map(fn ($state, $name) => [
+        $rows = collect($status['services'] ?? [])->reject(fn ($s, $name) => self::hiddenService($name))->map(fn ($state, $name) => [
             'id' => $name,
             'label' => self::SERVICE_LABELS[$name] ?? $name,
             'name' => $name,
@@ -537,10 +545,10 @@ class ServerRepository
             ->title('Panel settings')
             ->actionButton('Save settings')
             ->addMany([
-                DynamicInput::boolean('mail_enabled', 'Mail service enabled')->value(app(\App\Services\Webmail::class)->mailOn() ?? true)->optional()->colSpan(2)
+                ...(config('panel.mail') ? [DynamicInput::boolean('mail_enabled', 'Mail service enabled')->value(app(\App\Services\Webmail::class)->mailOn() ?? true)->optional()->colSpan(2)
                     ->helper('Off stops and disables Postfix, Dovecot and OpenDKIM, removes Roundcube and disables the webmail sites. '
                         . 'Mailboxes, accounts, aliases, DKIM keys, Roundcube\'s settings and every database are kept, and turning it back on restores them. '
-                        . 'While off, this server neither receives mail nor sends it (apps that send through it too).'),
+                        . 'While off, this server neither receives mail nor sends it (apps that send through it too).')] : []),
                 DynamicInput::password('cloudflare_token', 'Cloudflare API token')->optional()
                     ->helper($this->cloudflare->configured()
                         ? 'A token is saved (encrypted). Leave empty to keep it; type a new one to replace it.'
@@ -548,8 +556,8 @@ class ServerRepository
                 DynamicInput::boolean('cloudflare_remove', 'Remove the saved Cloudflare token')->value(false)->optional(),
                 DynamicInput::text('server_ip', 'Server public IPv4')->value($this->settings->get('server_ip'))->required()
                     ->helper('Used for the A records of new sites and the SPF record.'),
-                DynamicInput::text('mail_host', 'Mail server hostname')->value($this->settings->get('mail_host'))->required()
-                    ->helper('The MX target of every email domain.'),
+                ...(config('panel.mail') ? [DynamicInput::text('mail_host', 'Mail server hostname')->value($this->settings->get('mail_host'))->required()
+                    ->helper('The MX target of every email domain.')] : []),
                 DynamicInput::email('certbot_email', "Let's Encrypt contact email")->value($this->settings->get('certbot_email'))->required(),
                 DynamicInput::select('dmarc_policy', 'DMARC policy for new records')->staticOptions([
                     new \AriyaTech\DynamicUI\Models\Form\SelectInputValue('none', 'none — monitor only'),

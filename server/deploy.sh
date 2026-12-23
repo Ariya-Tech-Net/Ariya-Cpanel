@@ -67,6 +67,9 @@ if [ ! -f .env ]; then
   chmod 600 .env
 fi
 
+# Refreshed on every deploy: email on or off (panel.env PANEL_MAIL, default true).
+setenv .env PANEL_MAIL "${PANEL_MAIL:-true}"
+
 # Refreshed on every deploy: where this user's pm2 lives (Services → Node apps).
 setenv .env PANEL_PM2_BIN "$(command -v pm2 || echo pm2)"
 setenv .env PANEL_PM2_HOME "${PM2_HOME:-$HOME/.pm2}"

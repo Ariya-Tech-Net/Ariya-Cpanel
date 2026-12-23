@@ -87,7 +87,7 @@ class ServerController extends Controller
 
     public function restart(string $service): JsonResponse
     {
-        abort_unless(isset(self::ACTIONS[$service]), 404);
+        abort_unless(isset(self::ACTIONS[$service]) && ! \App\Repositories\ServerRepository::hiddenService($service), 404);
         $result = $this->helper->call('service', [$service]);
         Cache::forget('panel.status');
         Activity::log('service.' . self::ACTIONS[$service], $service, true, $result['state'] ?? null);

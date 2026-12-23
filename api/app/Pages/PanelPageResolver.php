@@ -108,6 +108,9 @@ class PanelPageResolver implements PageResolver
         $needle = trim($path, '/');
 
         foreach ($this->patterns() as $pattern => $handler) {
+            if (! config('panel.mail') && str_starts_with($pattern, 'mail/')) {
+                continue; // a panel without email
+            }
             $regex = preg_replace('#\\\{([a-zA-Z_]+)\\\}#', '(?P<$1>[^/]+)', preg_quote($pattern, '#'));
             if (! preg_match('#^' . $regex . '$#', $needle, $m)) {
                 continue;

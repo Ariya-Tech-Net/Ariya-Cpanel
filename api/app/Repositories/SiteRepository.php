@@ -97,7 +97,7 @@ class SiteRepository
             $report[] = $this->pointDns($site);
         }
 
-        if (! empty($data['create_mail_domain'])) {
+        if (! empty($data['create_mail_domain']) && config('panel.mail')) {
             MailDomain::query()->firstOrCreate(['name' => $site->domain]);
             $report[] = 'Email enabled for ' . $site->domain . '.';
         }

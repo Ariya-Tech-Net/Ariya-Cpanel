@@ -75,7 +75,9 @@ class SiteForm extends ResourceForm
             $fields[] = DynamicInput::boolean('create_dns', 'Create the DNS A record in Cloudflare')->value(true)->optional();
             $fields[] = DynamicInput::boolean('issue_ssl', "Issue a free Let's Encrypt certificate")->value(true)->optional()
                 ->helper('Needs the domain to point at this server already — the A record above does that.');
-            $fields[] = DynamicInput::boolean('create_mail_domain', 'Also enable email for this domain')->value(false)->optional();
+            if (config('panel.mail')) {
+                $fields[] = DynamicInput::boolean('create_mail_domain', 'Also enable email for this domain')->value(false)->optional();
+            }
         }
 
         $fields[] = DynamicInput::textarea('notes', 'Notes')->value($model?->notes)->optional();

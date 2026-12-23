@@ -4,6 +4,15 @@ import guide from "~/guide/en.json";
 
 useHead({ title: "User guide" });
 const failed = ref<Record<string, boolean>>({});
+
+// A panel installed without email (PANEL_MAIL=false) leaves out the email sections.
+const MAIL_SECTIONS = ["mail-dns-check", "mail-domain", "webmail", "mail-accounts", "forwarders", "queue", "mail-service"];
+const { api, apis } = usePanelAPI();
+const { data: home } = await useAsyncData("panel-home", () => api(apis.home).catch(() => null), { server: false });
+const sections = computed(() => home.value?.features?.mail === false
+  ? guide.sections.filter((s) => !MAIL_SECTIONS.includes(s.id)) : guide.sections);
+const faq = computed(() => home.value?.features?.mail === false
+  ? guide.faq.filter((f) => !/mail|webmail|roundcube/i.test(f.q)) : guide.faq);
 </script>
 
 <template>
@@ -12,13 +21,13 @@ const failed = ref<Record<string, boolean>>({});
       <h1 class="flex items-center gap-3 text-2xl font-extrabold"><BookOpen class="h-7 w-7" /> {{ guide.title }}</h1>
       <p class="mt-2 max-w-3xl text-blue-100">{{ guide.intro }}</p>
       <nav class="mt-4 flex flex-wrap gap-2">
-        <a v-for="s in guide.sections" :key="s.id" :href="`#${s.id}`" class="rounded-full bg-white/15 px-3 py-1 text-sm hover:bg-white/25">{{ s.title }}</a>
+        <a v-for="s in sections" :key="s.id" :href="`#${s.id}`" class="rounded-full bg-white/15 px-3 py-1 text-sm hover:bg-white/25">{{ s.title }}</a>
         <a href="#faq" class="rounded-full bg-white/15 px-3 py-1 text-sm hover:bg-white/25">FAQ</a>
       </nav>
     </header>
 
     <section
-      v-for="(s, i) in guide.sections"
+      v-for="(s, i) in sections"
       :id="s.id"
       :key="s.id"
       class="scroll-mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-gray-900">
@@ -52,7 +61,7 @@ const failed = ref<Record<string, boolean>>({});
 
     <section id="faq" class="scroll-mt-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-gray-900">
       <h2 class="flex items-center gap-2 text-xl font-bold text-gray-900 dark:text-white"><HelpCircle class="h-5 w-5" /> FAQ</h2>
-      <details v-for="(f, i) in guide.faq" :key="i" class="group mt-3 rounded-xl border border-gray-100 p-4 dark:border-white/10">
+      <details v-for="(f, i) in faq" :key="i" class="group mt-3 rounded-xl border border-gray-100 p-4 dark:border-white/10">
         <summary class="cursor-pointer font-medium text-gray-900 dark:text-gray-100">{{ f.q }}</summary>
         <p class="mt-2 text-gray-700 dark:text-gray-300">{{ f.a }}</p>
       </details>

@@ -66,28 +66,30 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('dns/zones/{zone}/records/{record}', [DnsController::class, 'update'])->name('dns.records.update');
         Route::delete('dns/zones/{zone}/records/{record}', [DnsController::class, 'destroy'])->name('dns.records.destroy');
 
-        // Email
-        Route::get('mail/domains', [MailController::class, 'domains'])->name('mail.domains.index');
-        Route::post('mail/domains', [MailController::class, 'storeDomain'])->name('mail.domains.store');
-        Route::post('mail/webmail', [MailController::class, 'webmail'])->name('mail.webmail');
-        Route::post('mail/domains/refresh', [MailController::class, 'refresh'])->name('mail.domains.refresh');
-        Route::delete('mail/domains/{domain}', [MailController::class, 'destroyDomain'])->name('mail.domains.destroy');
-        Route::post('mail/domains/{domain}/dkim', [MailController::class, 'dkim'])->name('mail.domains.dkim');
-        Route::post('mail/domains/{domain}/dns', [MailController::class, 'dns'])->name('mail.domains.dns');
-        Route::post('mail/domains/{domain}/mail-host', [MailController::class, 'mailHost'])->name('mail.domains.mail-host');
-        Route::get('mail/domains/{domain}/mailboxes/form', [MailController::class, 'mailboxForm'])->name('mail.domains.mailbox-form');
-        Route::get('mail/domains/{domain}/forwarders/form', [MailController::class, 'forwarderForm'])->name('mail.domains.forwarder-form');
-        Route::get('mail/mailboxes', [MailController::class, 'mailboxes'])->name('mail.mailboxes.index');
-        Route::post('mail/mailboxes', [MailController::class, 'storeMailbox'])->name('mail.mailboxes.store');
-        Route::put('mail/mailboxes/{mailbox}', [MailController::class, 'updateMailbox'])->name('mail.mailboxes.update');
-        Route::delete('mail/mailboxes/{mailbox}', [MailController::class, 'destroyMailbox'])->name('mail.mailboxes.destroy');
-        Route::get('mail/forwarders', [MailController::class, 'forwarders'])->name('mail.forwarders.index');
-        Route::post('mail/forwarders', [MailController::class, 'storeForwarder'])->name('mail.forwarders.store');
-        Route::put('mail/forwarders/{forwarder}', [MailController::class, 'updateForwarder'])->name('mail.forwarders.update');
-        Route::delete('mail/forwarders/{forwarder}', [MailController::class, 'destroyForwarder'])->name('mail.forwarders.destroy');
-        Route::post('mail/queue/flush', [ServerController::class, 'queueFlush'])->name('mail-queue.flush');
-        Route::post('mail/queue/purge', [ServerController::class, 'queuePurge'])->name('mail-queue.purge');
-        Route::delete('mail/queue/{id}', [ServerController::class, 'queueDelete'])->name('mail-queue.destroy');
+        if (config('panel.mail')) {
+            // Email
+            Route::get('mail/domains', [MailController::class, 'domains'])->name('mail.domains.index');
+            Route::post('mail/domains', [MailController::class, 'storeDomain'])->name('mail.domains.store');
+            Route::post('mail/webmail', [MailController::class, 'webmail'])->name('mail.webmail');
+            Route::post('mail/domains/refresh', [MailController::class, 'refresh'])->name('mail.domains.refresh');
+            Route::delete('mail/domains/{domain}', [MailController::class, 'destroyDomain'])->name('mail.domains.destroy');
+            Route::post('mail/domains/{domain}/dkim', [MailController::class, 'dkim'])->name('mail.domains.dkim');
+            Route::post('mail/domains/{domain}/dns', [MailController::class, 'dns'])->name('mail.domains.dns');
+            Route::post('mail/domains/{domain}/mail-host', [MailController::class, 'mailHost'])->name('mail.domains.mail-host');
+            Route::get('mail/domains/{domain}/mailboxes/form', [MailController::class, 'mailboxForm'])->name('mail.domains.mailbox-form');
+            Route::get('mail/domains/{domain}/forwarders/form', [MailController::class, 'forwarderForm'])->name('mail.domains.forwarder-form');
+            Route::get('mail/mailboxes', [MailController::class, 'mailboxes'])->name('mail.mailboxes.index');
+            Route::post('mail/mailboxes', [MailController::class, 'storeMailbox'])->name('mail.mailboxes.store');
+            Route::put('mail/mailboxes/{mailbox}', [MailController::class, 'updateMailbox'])->name('mail.mailboxes.update');
+            Route::delete('mail/mailboxes/{mailbox}', [MailController::class, 'destroyMailbox'])->name('mail.mailboxes.destroy');
+            Route::get('mail/forwarders', [MailController::class, 'forwarders'])->name('mail.forwarders.index');
+            Route::post('mail/forwarders', [MailController::class, 'storeForwarder'])->name('mail.forwarders.store');
+            Route::put('mail/forwarders/{forwarder}', [MailController::class, 'updateForwarder'])->name('mail.forwarders.update');
+            Route::delete('mail/forwarders/{forwarder}', [MailController::class, 'destroyForwarder'])->name('mail.forwarders.destroy');
+            Route::post('mail/queue/flush', [ServerController::class, 'queueFlush'])->name('mail-queue.flush');
+            Route::post('mail/queue/purge', [ServerController::class, 'queuePurge'])->name('mail-queue.purge');
+            Route::delete('mail/queue/{id}', [ServerController::class, 'queueDelete'])->name('mail-queue.destroy');
+        }
 
         // Server
         Route::post('services/{service}/restart', [ServerController::class, 'restart'])->name('services.restart');

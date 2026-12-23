@@ -69,7 +69,8 @@ sudo. Run the panel under a user you trust with the server, as you would with cP
 - Ubuntu 22.04+ (or Debian) with **nginx**, **PHP 8.2-FPM** (pdo_mysql, mbstring, intl,
   sodium, openssl, curl), **MariaDB/MySQL**, **certbot** and **Python 3**
 - **Node 20+**, **pnpm** and **pm2** for the panel user
-- For email: Postfix + Dovecot on the usual MySQL virtual-mail schema (`virtual_domains`,
+- For email (optional — set `PANEL_MAIL=false` in `server/panel.env` for a panel
+  without email): Postfix + Dovecot on the usual MySQL virtual-mail schema (`virtual_domains`,
   `virtual_users`, `virtual_aliases` in a `mailserver` database) and OpenDKIM
 - DNS names `BASE_DOMAIN` and `api.BASE_DOMAIN` pointing at the server
 - **Access to the DynamicUI packages.** They are private Ariya Tech repositories

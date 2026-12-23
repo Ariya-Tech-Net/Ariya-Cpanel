@@ -10,7 +10,7 @@ type Tool = { label: string; to: string; icon: any; hint: string };
 type Group = { title: string; icon: any; tone: string; tools: Tool[] };
 
 // The cPanel home: every function as a tile, grouped, with a filter box on top.
-const groups: Group[] = [
+const allGroups: Group[] = [
   {
     title: "Domains", icon: Globe, tone: "from-blue-500 to-blue-600",
     tools: [
@@ -52,17 +52,21 @@ const groups: Group[] = [
   },
 ];
 
+const { api, apis } = usePanelAPI();
+const { data: home, refresh } = await useAsyncData("panel-home", () => api(apis.home).catch(() => null), { server: false });
+// A panel installed without email (PANEL_MAIL=false) has no Email tools.
+const mailOn = computed(() => home.value?.features?.mail !== false);
+const groupsRef = computed(() => allGroups.filter((g) => mailOn.value || g.title !== "Email"));
+
 const query = ref("");
 const filtered = computed(() => {
+  const groups = unref(groupsRef);
   const q = query.value.trim().toLowerCase();
   if (!q) return groups;
   return groups
     .map((g) => ({ ...g, tools: g.tools.filter((t) => `${t.label} ${t.hint} ${g.title}`.toLowerCase().includes(q)) }))
     .filter((g) => g.tools.length);
 });
-
-const { api, apis } = usePanelAPI();
-const { data: home, refresh } = await useAsyncData("panel-home", () => api(apis.home).catch(() => null), { server: false });
 
 const stateColor = (s: string) =>
   s === "active" ? "bg-emerald-500" : s === "failed" ? "bg-red-500" : "bg-gray-400";
@@ -72,9 +76,11 @@ const stats = computed(() => {
   return [
     { label: "Sites", value: count(c.sites), to: "/sites", icon: Globe },
     { label: "Certificates", value: count(c.certificates), to: "/certificates", icon: Lock, warn: c.expiring > 0 ? `${c.expiring} expiring` : "" },
-    { label: "Email domains", value: count(c.domains), to: "/mail/domains", icon: AtSign },
-    { label: "Email accounts", value: count(c.accounts), to: "/mail/accounts", icon: Inbox },
-    { label: "Mail queue", value: count(c.mail_queue), to: "/mail/queue", icon: Mails, warn: c.mail_queue > 20 ? "backlog" : "" },
+    ...(mailOn.value ? [
+      { label: "Email domains", value: count(c.domains), to: "/mail/domains", icon: AtSign },
+      { label: "Email accounts", value: count(c.accounts), to: "/mail/accounts", icon: Inbox },
+      { label: "Mail queue", value: count(c.mail_queue), to: "/mail/queue", icon: Mails, warn: c.mail_queue > 20 ? "backlog" : "" },
+    ] : []),
   ];
 });
 
@@ -91,12 +97,12 @@ onBeforeUnmount(() => timer && clearInterval(timer));
       <input
         v-model="query"
         type="search"
-        placeholder="Find functions quickly by typing here — e.g. ssl, mailbox, dns"
+        :placeholder="`Find functions quickly by typing here — e.g. ssl, ${mailOn ? 'mailbox' : 'pm2'}, dns`"
         class="w-full rounded-2xl border border-gray-200 bg-white py-3.5 pe-4 ps-12 text-sm shadow-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100" />
     </div>
 
     <!-- Counters -->
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3" :class="mailOn ? 'lg:grid-cols-5' : 'lg:grid-cols-2'">
       <NuxtLink
         v-for="s in stats"
         :key="s.label"
@@ -149,7 +155,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
           <dl class="space-y-2 text-sm">
             <div class="flex justify-between gap-3"><dt class="text-gray-500">Hostname</dt><dd class="font-medium text-gray-900 dark:text-gray-100">{{ home?.server?.hostname ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">IP address</dt><dd class="font-mono text-gray-900 dark:text-gray-100">{{ home?.server?.ip ?? "—" }}</dd></div>
-            <div class="flex justify-between gap-3"><dt class="text-gray-500">Mail server</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.mail_host ?? "—" }}</dd></div>
+            <div v-if="mailOn" class="flex justify-between gap-3"><dt class="text-gray-500">Mail server</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.mail_host ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">System</dt><dd class="truncate text-gray-900 dark:text-gray-100">{{ home?.server?.os ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">Panel version</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.panel_version ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">PHP</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.php ?? "—" }}</dd></div>

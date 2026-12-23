@@ -23,6 +23,9 @@ return [
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.
     'server_ip' => env('PANEL_SERVER_IP', ''),
 
+    // false: a panel without email (no Email screens, no mail database, mail services hidden).
+    'mail' => (bool) env('PANEL_MAIL', true),
+
     // The MX target every hosted mail domain points at.
     'mail_host' => env('PANEL_MAIL_HOST', ''),
 

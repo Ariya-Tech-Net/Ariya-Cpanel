@@ -23,12 +23,12 @@ class PanelSidebar
                     SidebarItem::make('/dns', 'DNS zones', LucideIcons::Network),
                 ),
                 SidebarItem::make('/certificates', 'SSL certificates', LucideIcons::Lock),
-                SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
+                ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),
                     SidebarItem::make('/mail/accounts', 'Email accounts', LucideIcons::Inbox),
                     SidebarItem::make('/mail/forwarders', 'Forwarders', LucideIcons::Forward),
                     SidebarItem::make('/mail/queue', 'Mail queue', LucideIcons::Mails),
-                ),
+                )] : []),
                 SidebarItem::make('', 'Settings', LucideIcons::Settings)->children(
                     SidebarItem::make('/services', 'Services & pm2', LucideIcons::Server),
                     SidebarItem::make('/updates', 'Updates', LucideIcons::RefreshCw),
