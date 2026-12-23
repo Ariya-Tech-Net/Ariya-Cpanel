@@ -13,14 +13,16 @@ class Admin extends Authenticatable
 {
     use HasApiTokens;
 
-    protected $fillable = ['name', 'email', 'password', 'last_login_at'];
+    protected $fillable = ['name', 'email', 'password', 'last_login_at', 'telegram_notify'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'telegram_chat_id'];
 
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
+            'telegram_notify' => 'boolean',
+            'telegram_linked_at' => 'datetime',
             'last_login_at' => 'datetime',
         ];
     }

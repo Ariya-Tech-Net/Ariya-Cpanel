@@ -17,6 +17,8 @@ class SettingController extends Controller
         $data = $request->validate([
             'cloudflare_token' => 'nullable|string|max:200',
             'cloudflare_remove' => 'nullable|boolean',
+            'telegram_token' => ['nullable', 'string', 'max:100', 'regex:/^\d{5,15}:[A-Za-z0-9_-]{30,60}$/'],
+            'telegram_remove' => 'nullable|boolean',
             'server_ip' => 'required|ipv4',
             'mail_host' => [config('panel.mail') ? 'required' : 'nullable', SiteController::DOMAIN],
             'certbot_email' => 'required|email',
@@ -48,6 +50,25 @@ class SettingController extends Controller
                     'errors' => ['cloudflare_token' => [$e->getMessage()]]], 422);
             }
         }
+        // The Telegram bot: check the token and point its webhook at this panel.
+        $tg = app(\App\Services\Telegram\Telegram::class);
+        if (! empty($data['telegram_remove'])) {
+            $tg->disconnect();
+            $note .= ' Telegram bot disconnected.';
+        } elseif (! empty($data['telegram_token'])) {
+            $previous = $settings->get('telegram_token');
+            $settings->set('telegram_token', trim($data['telegram_token']));
+            try {
+                $bot = $tg->connect();
+                $note .= " Telegram bot @{$bot} connected — link your chat on Settings → Telegram bot.";
+            } catch (\Throwable $e) {
+                $settings->set('telegram_token', $previous);
+
+                return response()->json(['message' => 'The Telegram token was rejected: ' . $e->getMessage(),
+                    'errors' => ['telegram_token' => [$e->getMessage()]]], 422);
+            }
+        }
+
         // The mail service switch runs in the background (Roundcube is removed or
         // reinstalled); Email → Email domains shows its progress.
         $webmail = app(\App\Services\Webmail::class);

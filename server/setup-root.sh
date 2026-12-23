@@ -17,7 +17,7 @@ DIR=$(dirname "$HERE")
 . "$HERE/panel.env"
 
 BASE=${BASE_DOMAIN:?BASE_DOMAIN is not set in panel.env}
-API=api.$BASE
+API=${API_DOMAIN:-api.$BASE}
 OWNER=${PANEL_USER:-${SUDO_USER:-}}
 [ -n "$OWNER" ] && [ "$OWNER" != root ] || { echo "Set PANEL_USER in panel.env (a non-root user)."; exit 1; }
 id "$OWNER" >/dev/null
@@ -74,6 +74,31 @@ chmod 0440 $SUDOERS.tmp
 visudo -cf $SUDOERS.tmp >/dev/null && mv $SUDOERS.tmp $SUDOERS
 echo "✔ helper + sudoers ($OWNER)"
 
+# ---- 2b. PHP-FPM sandbox ----------------------------------------------------------
+# The helper runs inside PHP-FPM's systemd sandbox (sudo does not leave it). Some
+# distributions start PHP-FPM with ProtectSystem=full, which makes /etc read-only,
+# so nginx configs and certificates could not be written. Keep the protection and
+# open only the folders the helper writes.
+FPM_UNIT=$(basename "$PHP_SOCKET" .sock).service
+if systemctl cat "$FPM_UNIT" >/dev/null 2>&1; then
+  PROTECT=$(systemctl show "$FPM_UNIT" -p ProtectSystem --value 2>/dev/null || true)
+  DROPIN=/etc/systemd/system/$FPM_UNIT.d/ariya-panel.conf
+  if [ -n "$PROTECT" ] && [ "$PROTECT" != no ]; then
+    RW="/etc/nginx /etc/letsencrypt"
+    for d in /etc/postfix /etc/dovecot /etc/opendkim /etc/roundcube; do [ -d "$d" ] && RW="$RW $d"; done
+    WANT="# Ariya Panel: let the root helper write nginx configs and certificates (written by setup-root.sh).
+[Service]
+ReadWritePaths=$RW"
+    if [ "$(cat "$DROPIN" 2>/dev/null)" != "$WANT" ]; then
+      mkdir -p "$(dirname "$DROPIN")"
+      echo "$WANT" > "$DROPIN"
+      systemctl daemon-reload
+      systemctl restart "$FPM_UNIT"   # a new sandbox needs a restart, a reload is not enough
+      echo "✔ $FPM_UNIT (ProtectSystem=$PROTECT) may write: $RW"
+    fi
+  fi
+fi
+
 # ---- 3. directories ------------------------------------------------------------
 install -d -o "$OWNER" -g "$OWNER" -m 0755 "$SITES_ROOT"
 install -d -o root -g root -m 0755 /etc/nginx/sites-available/cpanel "$ACME_WEBROOT"
@@ -93,13 +118,21 @@ server {
     location / { return 301 https://\$host\$request_uri; }
 }"
 
+issue_cert() {
+  certbot certonly --webroot -w "$ACME_WEBROOT" --cert-name $BASE -d $BASE -d $API \
+    --non-interactive --agree-tos -m "$CERTBOT_EMAIL" "$@"
+}
 if [ ! -d /etc/letsencrypt/live/$BASE ]; then
   # Port 80 only, so Let's Encrypt can reach the challenge files.
   echo "$HTTP_BLOCK" > $CONF_FILE
   ln -sfn $CONF_FILE $LINK
   nginx -t && systemctl reload nginx
-  certbot certonly --webroot -w "$ACME_WEBROOT" --cert-name $BASE -d $BASE -d $API \
-    --non-interactive --agree-tos -m "$CERTBOT_EMAIL"
+  issue_cert
+  CERT_DONE=1
+elif ! openssl x509 -in /etc/letsencrypt/live/$BASE/cert.pem -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$API\b"; then
+  # API_DOMAIN changed: the vhosts below go live on the current certificate first
+  # (port 80 then answers for the new name), then the certificate gets the new name.
+  CERT_NEEDS_NAME=1
 fi
 
 SSL_OPTS=""
@@ -128,6 +161,7 @@ server {
         # Issuing a certificate waits for Let's Encrypt.
         fastcgi_read_timeout 300;
     }
+    location ^~ /.well-known/acme-challenge/ { root $ACME_WEBROOT; }
     location ~ /\.(?!well-known) { deny all; }
 }
 
@@ -139,6 +173,8 @@ server {
     $SSL_OPTS
     access_log /var/log/nginx/cpanel.access.log;
     error_log  /var/log/nginx/cpanel.error.log;
+    # Renewals behind Cloudflare's proxy may arrive on HTTPS.
+    location ^~ /.well-known/acme-challenge/ { root $ACME_WEBROOT; }
 
     location / {
         proxy_pass http://127.0.0.1:$NUXT_PORT;
@@ -155,6 +191,10 @@ NGINX
 ln -sfn $CONF_FILE $LINK
 nginx -t
 systemctl reload nginx
+if [ -n "${CERT_NEEDS_NAME:-}" ]; then
+  issue_cert --expand --force-renewal
+  systemctl reload nginx
+fi
 echo "✔ https://$BASE and https://$API"
 echo
 echo "Done. Now run (as $OWNER):  bash $DIR/server/deploy.sh"

@@ -35,6 +35,7 @@ class PanelSidebar
                     SidebarItem::make('/activity', 'Activity log', LucideIcons::History),
                     SidebarItem::make('/admins', 'Admins', LucideIcons::Users),
                     SidebarItem::make('/settings', 'Panel settings', LucideIcons::Wrench),
+                    SidebarItem::make('/telegram', 'Telegram bot', LucideIcons::Bot),
                 ),
             ]);
     }

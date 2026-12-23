@@ -34,6 +34,11 @@ class AuthController extends Controller
         $token = $admin->createToken('panel', ['*'], now()->addMinutes(config('panel.token_ttl')))->plainTextToken;
         auth('sanctum')->setUser($admin);
         Activity::log('auth.login', $admin->email);
+        // Every sign-in is announced on Telegram: a login nobody expected is worth knowing about at once.
+        $ip = $request->ip();
+        $agent = mb_substr((string) $request->userAgent(), 0, 120);
+        dispatch(fn () => app(\App\Services\Telegram\Telegram::class)->notifyAdmins('🔑 <b>' . e($admin->name) . '</b> signed in to the panel from <code>'
+            . e($ip) . '</code>' . "\n" . e($agent)))->afterResponse();
 
         return response()->json(['token' => $token, 'admin' => $this->profile($admin)]);
     }

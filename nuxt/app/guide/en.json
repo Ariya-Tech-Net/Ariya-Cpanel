@@ -330,6 +330,25 @@
       ]
     },
     {
+      "id": "telegram",
+      "title": "Telegram bot: run the panel from your phone",
+      "image": "telegram.png",
+      "intro": "Link a Telegram bot to the panel to check the server, issue and renew certificates, restart apps and services, run deploys and updates, and get alerts, all from a chat.",
+      "steps": [
+        "In Telegram, open @BotFather, send /newbot and choose a name and a username. BotFather answers with a token.",
+        "In the panel, open Settings → Panel settings, paste it into Telegram bot token and click Save settings. The panel checks the token and connects the bot.",
+        "Open Settings → Telegram bot and click Link my Telegram. Telegram opens the bot: press Start. The chat is now linked to your admin account.",
+        "Send /menu (or tap the buttons) for Status, Sites, Certificates, Node apps, Services, Deploy, Updates and Activity.",
+        "To issue a certificate send /cert example.com www.example.com. For a panel site, open it under Sites and tap Enable HTTPS. Anything that changes the server asks Are you sure? first."
+      ],
+      "tips": [
+        "Only private chats linked from the panel are obeyed. Each link works once and for 15 minutes. Unlink a chat on Settings → Telegram bot, or send /unlink.",
+        "Alerts come every 10 minutes when something needs you: a certificate expiring within 14 days, a service or Node app that stops or keeps restarting, a disk over 90% full, a new panel version. You also get finished deploys and updates, and every panel sign-in. Send /notify to turn them off or on.",
+        "Every action from Telegram is saved in the Activity log under your name, like a click in the panel.",
+        "/dns example.com shows where a name points: this server, Cloudflare's proxy, or somewhere else."
+      ]
+    },
+    {
       "id": "action-logs",
       "title": "Action logs",
       "image": "activity-log.png",
@@ -405,6 +424,10 @@
     {
       "q": "Does turning the mail service off delete any email?",
       "a": "No. Only the running services stop and the Roundcube program is removed; mailboxes, accounts, aliases, keys and all databases stay. Turning it on brings everything back."
+    },
+    {
+      "q": "Someone else found my bot. Can they use it?",
+      "a": "No. The bot answers strangers only with how to link, and linking needs a one-time link from a signed-in admin. Group chats are always refused."
     }
   ]
 }

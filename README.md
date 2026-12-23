@@ -33,6 +33,9 @@ encrypted request and response payloads.
 - **Mail service switch** (Panel settings): off stops Postfix/Dovecot/OpenDKIM,
   removes Roundcube and disables the webmail sites; mail, accounts and databases
   are kept, and on restores everything.
+- **Telegram bot**: status, sites, certificates (issue/renew), Node apps, services,
+  deploys and updates from a chat, with confirmations and alerts (expiring certificates,
+  failed services/apps, full disk, sign-ins). Settings → Telegram bot.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

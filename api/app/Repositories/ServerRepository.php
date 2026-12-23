@@ -554,6 +554,11 @@ class ServerRepository
                         ? 'A token is saved (encrypted). Leave empty to keep it; type a new one to replace it.'
                         : 'Create one at dash.cloudflare.com → My Profile → API Tokens with Zone:Read and DNS:Edit.'),
                 DynamicInput::boolean('cloudflare_remove', 'Remove the saved Cloudflare token')->value(false)->optional(),
+                DynamicInput::password('telegram_token', 'Telegram bot token')->optional()
+                    ->helper(app(\App\Services\Telegram\Telegram::class)->configured()
+                        ? 'Connected as @' . app(\App\Services\Telegram\Telegram::class)->botName() . ' (token saved encrypted). Leave empty to keep it. Link your chat on Settings → Telegram bot.'
+                        : 'Control the panel from Telegram: make a bot with @BotFather (/newbot) and paste its token here.'),
+                DynamicInput::boolean('telegram_remove', 'Disconnect the Telegram bot')->value(false)->optional(),
                 DynamicInput::text('server_ip', 'Server public IPv4')->value($this->settings->get('server_ip'))->required()
                     ->helper('Used for the A records of new sites and the SPF record.'),
                 ...(config('panel.mail') ? [DynamicInput::text('mail_host', 'Mail server hostname')->value($this->settings->get('mail_host'))->required()

@@ -23,6 +23,9 @@ return [
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.
     'server_ip' => env('PANEL_SERVER_IP', ''),
 
+    // The panel's own front end (links in Telegram messages).
+    'ui_url' => rtrim(env('ADMIN_NUXT_APP', 'https://' . env('BASE_DOMAIN', 'localhost')), '/'),
+
     // false: a panel without email (no Email screens, no mail database, mail services hidden).
     'mail' => (bool) env('PANEL_MAIL', true),
 

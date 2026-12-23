@@ -11,6 +11,7 @@ DIR=$(dirname "$HERE")
 BASE=${BASE_DOMAIN:?BASE_DOMAIN is not set in panel.env}
 SERVER_IP=${SERVER_IP:-$(hostname -I | awk '{print $1}')}
 MAIL_HOST=${MAIL_HOST:-mail.$BASE}
+API=${API_DOMAIN:-api.$BASE}
 export NUXT_PORT=${NUXT_PORT:-3120} PANEL_PM2_NAME=${PANEL_PM2_NAME:-AriyaCpanel}
 [ -s "$HOME/.nvm/nvm.sh" ] && { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; }
 
@@ -67,6 +68,10 @@ if [ ! -f .env ]; then
   chmod 600 .env
 fi
 
+# Refreshed on every deploy: the API's own address (panel.env API_DOMAIN, default api.BASE_DOMAIN).
+setenv .env APP_URL "https://$API"
+setenv .env API_DOMAIN "$API"
+
 # Refreshed on every deploy: email on or off (panel.env PANEL_MAIL, default true).
 setenv .env PANEL_MAIL "${PANEL_MAIL:-true}"
 
@@ -85,6 +90,9 @@ chmod -R ug+rwX storage bootstrap/cache
 # ---- Nuxt -----------------------------------------------------------------------
 cd "$DIR/nuxt"
 if [ ! -f .env ]; then cp .env.example .env; setenv .env BASE_DOMAIN "$BASE"; fi
+setenv .env NUXT_PUBLIC_API_BASE "https://$API"
+setenv .env NUXT_PUBLIC_DYNAMIC_UI_API_BASE "https://$API"
+setenv .env NUXT_PUBLIC_DYNAMIC_UI_PLATFORM_URL "https://$API/api/platform"
 pnpm install --frozen-lockfile --silent
 rm -rf .output.new
 LOG=$(mktemp)
@@ -101,5 +109,5 @@ pm2 save >/dev/null
 CRON="* * * * * cd $DIR/api && $(command -v php) artisan schedule:run >/dev/null 2>&1 # ariya-cpanel"
 ( crontab -l 2>/dev/null | grep -v '# ariya-cpanel$' ; echo "$CRON" ) | crontab -
 
-curl -s -o /dev/null -w "api   %{http_code}\n" "https://api.$BASE/up" || true
+curl -s -o /dev/null -w "api   %{http_code}\n" "https://$API/up" || true
 curl -s -o /dev/null -w "panel %{http_code}\n" "https://$BASE/login" || true

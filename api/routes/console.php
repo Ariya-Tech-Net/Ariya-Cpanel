@@ -99,9 +99,19 @@ Artisan::command('panel:update {--by=} {--auto}', function (App\Services\Updater
     App\Services\Activity::trace('server/update.sh --auto', $ok, mb_substr($output, -60000), (int) ((hrtime(true) - $started) / 1e6));
     App\Services\Activity::log($this->option('auto') ? 'panel.auto-update' : 'panel.update', "{$from} → {$to}", $ok);
     $this->info($ok ? "Updated to {$to}." : 'Update failed — see the log.');
+    app(App\Services\Telegram\Telegram::class)->notifyAdmins($ok
+        ? '✅ <b>Panel updated</b> ' . e($from) . ' → <b>' . e($to) . '</b>' . ($this->option('auto') ? ' (nightly auto-update)' : '') . '.'
+        : '❌ <b>Panel update ' . e($from) . ' → ' . e($to) . ' failed.</b> The panel keeps running the old version; see Settings → Updates for the log.');
 })->purpose('Update the panel (git pull + deploy)');
 
+Artisan::command('panel:telegram-watch', function (App\Services\Telegram\Alerts $alerts) {
+    foreach ($alerts->run() as $line) {
+        $this->line($line);
+    }
+})->purpose('Send Telegram alerts: expiring certificates, failed services and apps, full disk, updates');
+
 Illuminate\Support\Facades\Schedule::command('panel:check-update')->hourlyAt(17)->withoutOverlapping();
+Illuminate\Support\Facades\Schedule::command('panel:telegram-watch')->everyTenMinutes()->withoutOverlapping(15);
 Illuminate\Support\Facades\Schedule::command('panel:update --auto')->dailyAt('04:23')->withoutOverlapping(120);
 
 // ---- Deploy scripts (all.sh) ------------------------------------------------------
@@ -134,6 +144,9 @@ Artisan::command('panel:run-scripts {--by=}', function (App\Services\DeployScrip
         App\Services\Activity::trace("cd {$script['dir']} && bash all.sh", $r['ok'], preg_replace('/^\$ [^\n]*\n/', '', $scripts->log($id, 60000)), $r['ms']);
         App\Services\Activity::log('script.run', $script['project'], $r['ok'], $r['ok'] ? null : "exit code {$r['code']}");
         $this->info(($r['ok'] ? '✔ ' : '✘ ') . $script['project']);
+        $tail = implode("\n", array_slice(explode("\n", trim($scripts->log($id, 20000))), -8));
+        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($r['ok'] ? '✅' : '❌') . ' <b>' . e($script['project']) . '/all.sh</b> '
+            . ($r['ok'] ? 'finished' : "failed (exit {$r['code']})") . ' in ' . round($r['ms'] / 1000) . " s\n<pre>" . e(mb_substr($tail, -1500)) . '</pre>');
     }
     $state['running'] = false;
     $scripts->writeState($state);

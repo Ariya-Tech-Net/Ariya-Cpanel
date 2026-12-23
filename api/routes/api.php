@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Route;
 | GET /api/admin/dynamic-page (App\Pages\PanelPageResolver); the routes below are
 | the rows, submits and actions those screens point at.
 */
+// Telegram → the admin bot (checked by its secret header, not a login).
+Route::post('telegram/webhook', \App\Http\Controllers\TelegramWebhookController::class)->middleware('throttle:240,1')->name('telegram.webhook');
+
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
 
@@ -100,5 +103,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('admins/{admin}', [AdminController::class, 'update'])->name('admins.update');
         Route::delete('admins/{admin}', [AdminController::class, 'destroy'])->name('admins.destroy');
         Route::put('settings', [SettingController::class, 'update'])->name('settings.update');
+        Route::post('telegram/test', [\App\Http\Controllers\Admin\TelegramController::class, 'test'])->name('telegram.test');
+        Route::post('telegram/reconnect', [\App\Http\Controllers\Admin\TelegramController::class, 'reconnect'])->name('telegram.reconnect');
+        Route::post('telegram/alerts', [\App\Http\Controllers\Admin\TelegramController::class, 'alerts'])->name('telegram.alerts');
+        Route::delete('telegram/admins/{admin}', [\App\Http\Controllers\Admin\TelegramController::class, 'unlink'])->name('telegram.unlink');
     });
 });
