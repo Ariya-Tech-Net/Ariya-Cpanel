@@ -206,6 +206,23 @@
       ]
     },
     {
+      "id": "webmail",
+      "title": "Webmail (Roundcube) on mail.<domain>",
+      "image": "webmail.png",
+      "intro": "Every email domain gets webmail at https://mail.<domain>: Roundcube, served by this server with that name's own certificate.",
+      "steps": [
+        "Open Email → Email domains.",
+        "If Roundcube is not on the server yet, click Install Roundcube. It is installed from the system packages in the background, then a webmail site is added for every mail.<domain>. The page shows the progress; click Refresh to follow it.",
+        "If Roundcube is already installed, click Add webmail sites (N) to add the sites that are missing.",
+        "Each domain row gets a webmail icon that opens https://mail.<domain>. Users sign in with their full email address and password.",
+        "The webmail sites are normal sites: they are listed under Domains → Sites, where you can disable or edit them."
+      ],
+      "tips": [
+        "mail.<domain> must point at this server first: Publish DNS in Cloudflare on the domain page sets it, issues the certificate and adds the webmail site.",
+        "A new email domain gets its webmail site when you publish its DNS or click Secure mail.<domain>."
+      ]
+    },
+    {
       "id": "mail-accounts",
       "title": "Email accounts",
       "image": "mail-accounts.png",
@@ -363,6 +380,10 @@
     {
       "q": "Detect from server folders did not put one of my sites in a project.",
       "a": "A site is grouped only when a project's all.sh serves it: by its folder, or for a proxy site by the folder of the pm2 app on its port. Pick the project on the site's Edit form instead."
+    },
+    {
+      "q": "Webmail says it cannot connect, or the certificate is wrong.",
+      "a": "Check that mail.<domain> points at this server (the mail. A column on Email domains), then open the domain and click Secure mail.<domain>."
     }
   ]
 }

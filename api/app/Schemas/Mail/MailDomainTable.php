@@ -59,7 +59,7 @@ class MailDomainTable extends ResourceTable
     private const DNS_LABELS = ['ok' => 'OK', 'different' => 'Wrong', 'missing' => 'Missing', 'missing key' => 'No key'];
 
     /** @param array<string, string> $dns  MailDns::summary() — the live MX/SPF/DKIM/DMARC check */
-    public static function row(MailDomain $d, array $dns = [], bool $cloudflare = false): array
+    public static function row(MailDomain $d, array $dns = [], bool $cloudflare = false, bool $webmail = false): array
     {
         $broken = array_filter($dns, fn ($state) => $state !== 'ok');
         $fix = $broken
@@ -67,7 +67,7 @@ class MailDomainTable extends ResourceTable
                 ? (new ColumnAction(link: route('admin.mail.domains.dns', $d->id), iconName: LucideIcons::CloudUpload,
                     label: 'Publish DNS', tailwindClasses: TailwindClasses::TextSuccess))->method(FormMethods::Post)
                     ->tooltip('Publish the correct ' . str_replace('MAIL', 'mail. A', strtoupper(implode(', ', array_keys($broken)))) . ' records to Cloudflare')->toArray()
-                : (new ColumnAction(link: '/settings', iconName: LucideIcons::Cloud, label: 'Connect Cloudflare',
+                : (new ColumnAction(link: '/settings', iconName: LucideIcons::Cloud,
                     tailwindClasses: TailwindClasses::TextWarning))->tooltip('Add a Cloudflare token in Panel settings to publish records')->toArray())
             : null;
 
@@ -79,6 +79,8 @@ class MailDomainTable extends ResourceTable
             ...collect(\App\Services\MailDns::SUMMARY_KEYS)->mapWithKeys(fn ($k) => ["dns_{$k}" => self::DNS_LABELS[$dns[$k] ?? ''] ?? '—'])->all(),
             'actions' => [
                 ...($fix ? [$fix] : []),
+                ...($webmail ? [(new ColumnAction(link: 'https://' . \App\Services\MailDns::host($d->name), iconName: LucideIcons::Inbox))
+                    ->tooltip('Open webmail (https://' . \App\Services\MailDns::host($d->name) . ')')->toArray()] : []),
                 (new ColumnAction(link: "/mail/domains/{$d->id}/show", iconName: LucideIcons::Eye))->tooltip('Accounts & DNS')->toArray(),
                 (new ColumnAction(link: route('admin.mail.domains.destroy', $d->id), emitName: ColumnAction::deleteButtonClickedEventName,
                     iconName: LucideIcons::Trash2, tailwindClasses: TailwindClasses::TextDanger))->tooltip('Delete domain and all its accounts')->toArray(),

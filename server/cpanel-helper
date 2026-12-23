@@ -66,7 +66,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 5
+HELPER_VERSION = 6
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -185,13 +185,24 @@ def site_paths(dom):
     )
 
 
+MAILHOST_PREFIX = "cpanel-mailhost-"
+
+
+def drop_mailhost_vhosts(hosts):
+    """A site now serves these names: their certificate-only vhosts are no longer needed."""
+    for h in hosts:
+        path = os.path.join(CONF["nginx_enabled"], f"{MAILHOST_PREFIX}{h}.conf")
+        if os.path.isfile(path) and MANAGED_MARK in open(path).read():
+            os.remove(path)
+
+
 def server_names_elsewhere(own_file):
     """Every server_name token defined by vhosts this helper does NOT manage."""
     names = {}
     for f in glob.glob(os.path.join(CONF["nginx_enabled"], "*")):
         real = os.path.realpath(f)
-        if real == os.path.realpath(own_file):
-            continue
+        if real == os.path.realpath(own_file) or os.path.basename(f).startswith(MAILHOST_PREFIX):
+            continue  # a mail-host certificate vhost gives way to a real site for its name
         try:
             text = open(real, errors="replace").read()
         except OSError:
@@ -605,6 +616,7 @@ def apply_custom(cfg, data):
     had_link = os.path.islink(link_path)
     os.makedirs(CONF["nginx_available"], exist_ok=True)
     write_atomic(conf_path, f"{MANAGED_MARK} (custom config)\n" + text.rstrip("\n") + "\n")
+    drop_mailhost_vhosts(hosts)
     if cfg["enabled"] and not had_link:
         os.symlink(conf_path, link_path)
     elif not cfg["enabled"] and had_link:
@@ -1120,6 +1132,8 @@ def cmd_mail_host(_args):
     enabled = CONF["nginx_enabled"]
     served = False
     for path in glob.glob(os.path.join(enabled, "*")):
+        if os.path.basename(path).startswith(MAILHOST_PREFIX):
+            continue
         try:
             text = re.sub(r"#.*", "", open(os.path.realpath(path), errors="replace").read())
         except OSError:
@@ -1127,8 +1141,10 @@ def cmd_mail_host(_args):
         if re.search(r"server_name[^;]*\s" + re.escape(host) + r"[\s;]", text):
             served = True
             break
-    if not served:
-        vhost_path = os.path.join(enabled, f"cpanel-mailhost-{host}.conf")
+    if served:
+        drop_mailhost_vhosts([host])
+    else:
+        vhost_path = os.path.join(enabled, f"{MAILHOST_PREFIX}{host}.conf")
         write_atomic(vhost_path, f"""{MANAGED_MARK}
 # Answers Let's Encrypt for {host} (the mail server's name); nothing else is served.
 server {{
@@ -1213,6 +1229,65 @@ server {{
     out({"ok": True, "host": host, "cert_name": name, "steps": steps})
 
 
+
+# --------------------------------------------------------------------------
+# Webmail (Roundcube from the distribution's packages)
+# --------------------------------------------------------------------------
+WEBMAIL_PACKAGES = ["roundcube", "roundcube-core", "roundcube-mysql", "roundcube-plugins"]
+
+
+def webmail_root():
+    for root in ("/var/lib/roundcube/public_html", "/var/lib/roundcube", "/usr/share/roundcube"):
+        if os.path.isfile(os.path.join(root, "index.php")):
+            return root
+    return None
+
+
+def webmail_status():
+    code, version = run(["dpkg-query", "-W", "-f=${Status} ${Version}", "roundcube-core"], timeout=30)
+    installed = code == 0 and version.startswith("install ok installed") and webmail_root() is not None
+    return {"installed": installed, "version": version.split()[-1] if installed else None,
+            "root": webmail_root(), "php_socket": CONF["php_socket"], "acme_root": CONF["acme_root"]}
+
+
+def cmd_webmail(args):
+    action = args[0] if args else "status"
+    if action == "status":
+        out({"ok": True, **webmail_status()})
+    if action != "install":
+        raise Refused("usage: webmail status|install")
+    if webmail_status()["installed"]:
+        out({"ok": True, "already": True, **webmail_status()})
+    # Unattended: dbconfig-common creates Roundcube's own MySQL database and user
+    # (root reaches MySQL through its unix socket on Debian/Ubuntu).
+    seeds = "\n".join([
+        "roundcube-core roundcube/dbconfig-install boolean true",
+        "roundcube-core roundcube/database-type select mysql",
+        "roundcube-core roundcube/mysql/method select Unix socket",
+        "roundcube-core roundcube/mysql/app-pass password " + os.urandom(18).hex(),
+        "roundcube-core roundcube/restart-webserver boolean false",
+        "roundcube-core roundcube/reconfigure-webserver multiselect",
+    ]) + "\n"
+    code, output = run(["debconf-set-selections"], timeout=60, input_text=seeds)
+    if code != 0:
+        raise Refused("debconf-set-selections failed:\n" + output[-2000:])
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    p = subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *WEBMAIL_PACKAGES],
+                       capture_output=True, text=True, timeout=1200, env=env)
+    log = (p.stdout or "") + (p.stderr or "")
+    if p.returncode != 0:
+        raise Refused("apt-get install roundcube failed:\n" + log[-4000:])
+    # Point a fresh install at this server's own IMAP/SMTP (every mail domain lives here).
+    conf = "/etc/roundcube/config.inc.php"
+    if os.path.isfile(conf):
+        text = open(conf).read()
+        text = re.sub(r"\$config\['(default_host|imap_host)'\]\s*=\s*''\s*;", "$config['\\1'] = 'localhost';", text)
+        text = re.sub(r"\$config\['smtp_(server|host)'\]\s*=\s*'(localhost)?'\s*;",
+                      "$config['smtp_\\1'] = 'tls://localhost';\n$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];", text)
+        write_atomic(conf, text, mode=os.stat(conf).st_mode & 0o777, owner=(os.stat(conf).st_uid, os.stat(conf).st_gid))
+    out({"ok": True, "installed": True, **webmail_status(), "output": log[-3000:]})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1229,6 +1304,7 @@ COMMANDS = {
     "dkim-remove": cmd_dkim_remove,
     "mail-usage": cmd_mail_usage,
     "mail-host": cmd_mail_host,
+    "webmail": cmd_webmail,
     "mailbox-purge": cmd_mailbox_purge,
     "mail-queue": cmd_mail_queue,
     "mail-queue-action": cmd_mail_queue_action,

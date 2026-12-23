@@ -80,21 +80,40 @@ class MailRepository
     public function domainsPage(): DynamicShow
     {
         $cloudflare = $this->cloudflare->configured();
+        $webmail = app(\App\Services\Webmail::class);
+        $wm = $webmail->status();
+        $job = $webmail->state();
+        $sites = \App\Models\Site::query()->pluck('domain')->flip();
         $rows = MailDomain::query()->withCount(['mailboxes', 'forwarders'])->orderBy('name')->get()
-            ->map(fn ($d) => MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare))->all();
+            ->map(fn ($d) => ['accounts' => $d->mailboxes_count . ($d->forwarders_count ? " · {$d->forwarders_count} fwd" : '')]
+                + MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare, isset($sites[MailDns::host($d->name)])))->all();
         $colors = ['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red];
+        $missing = $wm['installed'] ? count($webmail->missing()) : 0;
+        $running = $job['running'] ?? false;
 
-        return DynamicShow::make('Email domains', 'Domains that receive mail on this server, each as mail.<domain>. Its A record, MX, SPF, DKIM and DMARC are checked live; '
-            . 'Refresh checks them again now (after a DNS change).', LucideIcons::Mail)
-            ->actions([
+        $show = DynamicShow::make('Email domains', 'Domains that receive mail on this server, each as mail.<domain>. Its A record, MX, SPF, DKIM and DMARC are checked live; '
+            . 'Refresh checks them again now (after a DNS change). '
+            . ($wm['installed'] ? "Webmail: Roundcube {$wm['version']} on every mail.<domain> site." : 'Webmail: Roundcube is not installed.'), LucideIcons::Mail)
+            ->actions(array_values(array_filter([
                 ShowAction::link('Add email domain', '/mail/domains/create', LucideIcons::Plus, null, TailwindClasses::TextSuccess),
+                ! $running && ! $wm['installed'] && empty($wm['helper_outdated'])
+                    ? ShowAction::link('Install Roundcube', route('admin.mail.webmail'), LucideIcons::Download, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ! $running && $missing
+                    ? ShowAction::link("Add webmail sites ({$missing})", route('admin.mail.webmail'), LucideIcons::Globe, FormMethods::Post, TailwindClasses::TextSuccess) : null,
                 ShowAction::link('Refresh', route('admin.mail.domains.refresh'), LucideIcons::RefreshCw, FormMethods::Post),
-            ])
-            ->section(TableSection::make('Domains', LucideIcons::Mail, 'No email domains yet — click Add email domain.')
+            ])));
+
+        if ($running || (isset($job['finished_at']) && now()->diffInMinutes(\Carbon\Carbon::parse($job['finished_at'])) < 30)) {
+            $show->section(KeyValueSection::make($running ? 'Setting up webmail…' : 'Webmail setup ' . (($job['status'] ?? '') === 'succeeded' ? 'finished' : 'failed'), LucideIcons::Inbox)->addMany([
+                ShowField::html('Progress', '<pre style="white-space:pre-wrap;margin:0;font-size:12px;line-height:1.6">'
+                    . e(implode("\n", $job['lines'] ?? []) ?: 'Starting…') . '</pre>')->colSpan(2),
+            ]));
+        }
+
+        return $show->section(TableSection::make('Domains', LucideIcons::Mail, 'No email domains yet — click Add email domain.')
                 ->columns([
                     ShowColumn::actions('name', 'Domain'),
-                    ShowColumn::make('mailboxes_count', 'Accounts'),
-                    ShowColumn::make('forwarders_count', 'Forwarders'),
+                    ShowColumn::make('accounts', 'Accounts'),
                     ShowColumn::badge('dns_mail', 'mail. A', $colors),
                     ShowColumn::badge('dns_mx', 'MX', $colors),
                     ShowColumn::badge('dns_spf', 'SPF', $colors),
@@ -198,8 +217,11 @@ class MailRepository
         try {
             $r = $this->helper->call('mail-host', [], ['domain' => $domain->name], 300);
             Activity::log('mail.host', $host, true, implode("\n", $r['steps'] ?? []));
+            // With Roundcube installed, every mail.<domain> also serves webmail.
+            $webmail = app(\App\Services\Webmail::class);
+            $site = $webmail->status()['installed'] ? ' ' . $webmail->ensureSite($domain->name) . '.' : '';
 
-            return "{$host} is ready: mail apps can use it for IMAP, POP3 and SMTP.";
+            return "{$host} is ready: mail apps can use it for IMAP, POP3 and SMTP.{$site}";
         } catch (HelperException $e) {
             Activity::log('mail.host', $host, false, $e->getMessage());
 

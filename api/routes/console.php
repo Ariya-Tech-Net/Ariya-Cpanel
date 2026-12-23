@@ -138,3 +138,38 @@ Artisan::command('panel:run-scripts {--by=}', function (App\Services\DeployScrip
     $state['running'] = false;
     $scripts->writeState($state);
 })->purpose('Run the queued deploy scripts (all.sh)');
+
+Artisan::command('panel:webmail {--install} {--by=}', function () {
+    // Install Roundcube (optional), then make every mail.<domain> a webmail site.
+    $webmail = app(\App\Services\Webmail::class);
+    \App\Services\Activity::as($this->option('by') ? (int) $this->option('by') : null);
+    $state = ['running' => true, 'pid' => getmypid(), 'install' => (bool) $this->option('install'), 'lines' => [], 'started_at' => now()->toIso8601String()];
+    $say = function (string $line) use (&$state, $webmail) {
+        $state['lines'][] = $line;
+        $webmail->writeState($state);
+        $this->line($line);
+    };
+    $webmail->writeState($state);
+
+    try {
+        if ($this->option('install') && ! $webmail->status(true)['installed']) {
+            $say('Installing Roundcube from the system packages (a few minutes)…');
+            $r = app(\App\Services\ServerHelper::class)->call('webmail', ['install'], null, 1300);
+            \App\Services\Activity::log('webmail.install', 'roundcube', true, 'Roundcube ' . ($r['version'] ?? '') . "\n" . ($r['output'] ?? ''));
+            $say('✔ Roundcube ' . ($r['version'] ?? '') . ' installed.');
+        }
+        $webmail->status(true);
+        foreach ($webmail->missing() as $domain) {
+            $say($webmail->ensureSite($domain));
+        }
+        $say('Done.');
+        $state['status'] = 'succeeded';
+    } catch (\Throwable $e) {
+        \App\Services\Activity::log('webmail.install', 'roundcube', false, $e->getMessage());
+        $say('✘ ' . mb_substr($e->getMessage(), 0, 1500));
+        $state['status'] = 'failed';
+    }
+    $state['running'] = false;
+    $state['finished_at'] = now()->toIso8601String();
+    $webmail->writeState($state);
+})->purpose('Install Roundcube and add a webmail site for every mail.<domain>');

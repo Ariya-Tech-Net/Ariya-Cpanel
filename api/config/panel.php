@@ -17,7 +17,7 @@ return [
         'mode' => env('PANEL_HELPER_MODE', 'sudo'),
         'path' => env('PANEL_HELPER_PATH', '/usr/local/sbin/cpanel-helper'),
         // HELPER_VERSION in server/cpanel-helper that this code expects.
-        'version' => 5,
+        'version' => 6,
     ],
 
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.

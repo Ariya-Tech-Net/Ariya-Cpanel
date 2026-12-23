@@ -46,6 +46,10 @@ class FakeHelper
                 : ['ok' => true, 'exists' => false],
             'dkim-generate' => $this->dkim($args[0] ?? ''),
             'mail-usage' => ['ok' => true, 'usage' => []],
+            'webmail' => ($args[0] ?? 'status') === 'install'
+                ? (Cache::forever('fake.webmail', true) ? ['ok' => true, 'installed' => true, 'version' => '1.6.5', 'root' => '/var/lib/roundcube/public_html', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html', 'output' => 'Setting up roundcube-core (1.6.5) ...'] : [])
+                : ['ok' => true, 'installed' => Cache::get('fake.webmail', false), 'version' => Cache::get('fake.webmail') ? '1.6.5' : null,
+                    'root' => Cache::get('fake.webmail') ? '/var/lib/roundcube/public_html' : null, 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html'],
             'mail-host' => ['ok' => true, 'host' => 'mail.' . ($input['domain'] ?? ''), 'cert_name' => 'mail.' . ($input['domain'] ?? ''),
                 'steps' => ['certificate mail.' . ($input['domain'] ?? ''), 'postfix presents it', 'dovecot presents it']],
             'mail-queue' => ['ok' => true, 'queue' => []],

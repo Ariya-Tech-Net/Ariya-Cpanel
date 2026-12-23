@@ -70,6 +70,21 @@ class MailController extends Controller
         return response()->json(['message' => $message], str_starts_with($message, 'DNS records were not') ? 422 : 200);
     }
 
+    /** Install Roundcube (if needed) and add the mail.<domain> webmail sites, in the background. */
+    public function webmail(Request $request): JsonResponse
+    {
+        $webmail = app(\App\Services\Webmail::class);
+        $install = ! $webmail->status(true)['installed'];
+        try {
+            $webmail->start($install, $request->user()?->id);
+        } catch (\App\Services\HelperException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['message' => ($install ? 'Installing Roundcube, then adding' : 'Adding')
+            . ' a webmail site for every mail.<domain> in the background — this page shows the progress.', 'redirect_to' => '/mail/domains']);
+    }
+
     public function mailHost(MailDomain $domain): JsonResponse
     {
         $message = $this->mail->secureMailHost($domain);

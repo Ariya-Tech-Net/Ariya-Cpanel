@@ -27,6 +27,9 @@ encrypted request and response payloads.
 - **Projects**: group a product's sites, e.g. pay4me with its api and nuxt sites, on one
   page with the project's deploy scripts. *Detect from server folders* makes one project
   per folder that has an all.sh and groups the sites in it.
+- **Webmail**: *Install Roundcube* (system packages) and a webmail site on every
+  `mail.<domain>` with that name's own certificate; each mail domain is served as
+  `mail.<domain>` for IMAP/POP3/SMTP too.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*
