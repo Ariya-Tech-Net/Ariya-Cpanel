@@ -1,0 +1,9 @@
+/* Host additions on top of the dynamic-ui layer's stylesheet. */
+:root {
+  /* A cPanel-ish blue as the panel's brand until UI settings picks colours. */
+  --dui-primary: 37 99 235;
+  --dui-primary-light: 59 130 246;
+  --dui-primary-dark: 29 78 216;
+  --dui-svg-primary: #2563eb;
+  --dui-color-primary: #2563eb;
+}

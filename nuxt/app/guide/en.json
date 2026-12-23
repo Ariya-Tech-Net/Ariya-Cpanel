@@ -1,0 +1,242 @@
+{
+  "title": "Ariya Panel — user guide",
+  "intro": "Ariya Panel manages the websites, SSL certificates, DNS records and email of your server. Every change goes through one audited helper on the server and is recorded in the Activity log.",
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Signing in",
+      "image": "login.png",
+      "steps": [
+        "Open the panel address in your browser.",
+        "Type your admin Email and Password.",
+        "Press Sign in. You land on the Home screen."
+      ],
+      "tips": [
+        "After five wrong passwords the form is locked for five minutes.",
+        "A sign-in lasts seven days. Use Sign out from the profile menu (bottom of the sidebar) on shared computers."
+      ]
+    },
+    {
+      "id": "home",
+      "title": "The Home screen",
+      "image": "home.png",
+      "steps": [
+        "The counters at the top show Sites, Certificates, Email domains, Email accounts and the Mail queue. Click one to open it.",
+        "Type in the “Find functions quickly” box to filter the tool tiles — for example “ssl” or “mailbox”.",
+        "The tiles are grouped like cPanel: Domains, Security, Email and Server.",
+        "The right column shows Server information, live CPU / memory / disk, the state of each service, certificates about to expire and Recent activity."
+      ],
+      "tips": [
+        "A red dot next to a service means it stopped. Open Services to restart it.",
+        "“Cloudflare DNS: Not connected” means DNS screens are disabled until you add a token in Panel settings."
+      ]
+    },
+    {
+      "id": "sites",
+      "title": "Adding a website",
+      "image": "site-create.png",
+      "steps": [
+        "Open Domains → Sites and press Add site.",
+        "Domain: the address without http://, e.g. shop.example.com.",
+        "Aliases: other names for the same site, e.g. www.shop.example.com. Press Enter after each one.",
+        "Site type: Static files (HTML or a built front-end), PHP (Laravel, WordPress) or Reverse proxy (a Node/Nuxt app on a local port — then fill Proxy port).",
+        "Keep “Create the DNS A record in Cloudflare” and “Issue a free Let's Encrypt certificate” ticked to get a working HTTPS site in one step.",
+        "Tick “Also enable email for this domain” if the domain should receive mail.",
+        "Press Create site. The panel creates the nginx configuration, points DNS at the server and issues the certificate, then opens the site's page with the result."
+      ],
+      "tips": [
+        "Upload your files to /var/www/hosted/<domain>/public_html (shown as Document root on the site page). A placeholder page is there until you do.",
+        "If the certificate fails because DNS is not ready yet, wait a minute and press Issue SSL on the site page.",
+        "Names already used by another project on the server are refused, so a new site can never take over an existing one."
+      ]
+    },
+    {
+      "id": "site-page",
+      "title": "Managing a site",
+      "image": "site-show.png",
+      "steps": [
+        "Click a domain in the Sites list to open its page.",
+        "The Site section shows type, document root, status and whether DNS points at this server.",
+        "The SSL certificate section shows which names the certificate covers and when it expires.",
+        "Recent nginx errors lists the last lines of the site's error log.",
+        "Buttons at the top: Edit, Issue SSL (or Renew / expand SSL), Point DNS here and Disable / Enable."
+      ],
+      "tips": [
+        "Adding an alias switches HTTPS off until you press Issue SSL again, because the old certificate does not cover the new name.",
+        "Disable keeps everything but stops nginx serving the site. Deleting a site keeps its files."
+      ]
+    },
+    {
+      "id": "server-sites",
+      "title": "Importing the server's existing sites",
+      "image": "server-sites.png",
+      "steps": [
+        "Open Domains → All nginx sites. It lists every nginx file on the server that the panel does not manage yet, with its hostnames, what it serves, HTTPS and certificate.",
+        "Press Import on a row to move that one file under the panel, or Import all (N) at the top to move every importable file at once.",
+        "The file is moved unchanged. The panel runs nginx -t first and puts everything back if nginx rejects it, so a failed import changes nothing.",
+        "Imported sites appear under Sites with the type Custom. Open one to see its nginx config, recent errors and its certificate.",
+        "On an imported site, Edit opens the full nginx config. Save only applies it if nginx -t accepts it; otherwise the previous config stays live.",
+        "Stop managing (the undo icon in the Sites list) gives the file back to its original place in sites-enabled, including your edits."
+      ],
+      "tips": [
+        "Default servers, wildcard servers (*.example.com) and the panel's own file have no Import button. They stay where they are on purpose.",
+        "Import all reports each file it could not import and why; the other files are still imported.",
+        "In an imported config, logs must stay in /var/log/nginx and includes under /etc/nginx or /etc/letsencrypt. The panel refuses other paths, because nginx opens those files as root."
+      ]
+    },
+    {
+      "id": "ssl",
+      "title": "SSL certificates",
+      "image": "certificates.png",
+      "steps": [
+        "Open SSL certificates to see every Let's Encrypt certificate on the server, with Days left and Status.",
+        "Press Issue certificate, type the Domains it should cover and press Issue certificate.",
+        "In the list, the circular-arrow button renews a certificate if it is due; the other one forces a renewal now.",
+        "The bin button deletes a certificate. It is refused while a site still uses it."
+      ],
+      "tips": [
+        "Certificates renew automatically before they expire; Expiring soon (20 days or less) means renewal has been failing — check that the domain still points here.",
+        "Wildcard certificates (*.example.com) are not supported; list each name instead.",
+        "Test mode uses Let's Encrypt staging — useful to check a domain without hitting rate limits; browsers do not trust it."
+      ]
+    },
+    {
+      "id": "dns",
+      "title": "DNS zones (Cloudflare)",
+      "image": "dns.png",
+      "steps": [
+        "Connect Cloudflare once: Panel settings → Cloudflare API token (permissions Zone → Read and DNS → Edit) → Save settings.",
+        "Open Domains → DNS zones and click a zone.",
+        "Press Add record, choose the Type, Name (@ for the domain itself), Content and TTL, then save.",
+        "Use the pencil to edit a record and the bin to delete it."
+      ],
+      "tips": [
+        "Leave “Proxy through Cloudflare” off for mail-related names (mail., autoconfig.) and when you need Let's Encrypt to reach the server directly.",
+        "The token is stored encrypted. To disconnect, tick “Remove the saved Cloudflare token” in Panel settings."
+      ]
+    },
+    {
+      "id": "mail-domain",
+      "title": "Email domains and their DNS records",
+      "image": "mail-domain.png",
+      "steps": [
+        "Open Email → Email domains and press Add email domain.",
+        "Type the Domain. Keep “Generate a DKIM signing key” and “Publish MX, SPF, DKIM and DMARC records in Cloudflare” ticked, then press Add domain.",
+        "Open the domain. “DNS records for email” lists every record the domain needs and its live Status: ok, different or missing.",
+        "If a record is not ok, press Publish DNS in Cloudflare. For a domain outside Cloudflare, copy the Name and Value into your DNS provider.",
+        "Mail client settings at the bottom show the IMAP, POP3 and SMTP servers and ports to give to users."
+      ],
+      "tips": [
+        "DNS changes can take a few minutes to show as ok.",
+        "Rotate DKIM key creates a new key — publish the new record straight away, or mail will fail DKIM until you do.",
+        "Deleting an email domain deletes all its accounts and their stored mail."
+      ]
+    },
+    {
+      "id": "mail-accounts",
+      "title": "Email accounts",
+      "image": "mail-accounts.png",
+      "steps": [
+        "Open Email → Email accounts and press Create account (or Create account on a domain's page).",
+        "Type the Username (the part before @), choose the Domain and type the password twice (at least 10 characters).",
+        "Press Create account. The account can receive mail and sign in from a mail app immediately.",
+        "To change a password, press the key button next to the account."
+      ],
+      "tips": [
+        "Disk used is refreshed every few minutes.",
+        "Deleting an account also deletes its mailbox on disk."
+      ]
+    },
+    {
+      "id": "forwarders",
+      "title": "Forwarders",
+      "image": "forwarders.png",
+      "steps": [
+        "Open Email → Forwarders and press Add forwarder.",
+        "Address: the part before @, or * to catch every address of the domain that has no account.",
+        "Forward to: one or more email addresses (press Enter after each).",
+        "Press Save."
+      ],
+      "tips": [
+        "A catch-all (*) attracts spam; prefer specific addresses."
+      ]
+    },
+    {
+      "id": "queue",
+      "title": "Mail queue",
+      "image": "mail-queue.png",
+      "steps": [
+        "Open Email → Mail queue to see outgoing mail that has not been delivered yet, with the reason it is waiting.",
+        "Retry all now asks Postfix to try every message again; Delete all empties the queue; the bin deletes one message."
+      ],
+      "tips": [
+        "A growing queue usually means a receiving server is refusing our mail — check the domain's SPF/DKIM/DMARC status."
+      ]
+    },
+    {
+      "id": "services",
+      "title": "Services and Node apps (pm2)",
+      "image": "services.png",
+      "steps": [
+        "Open Server → Services & pm2. The first table lists the system services (nginx, PHP, MariaDB, Postfix, Dovecot…) and their state.",
+        "Press the Reload / Restart icon next to a service to apply a configuration change.",
+        "The Node apps (pm2) table lists every pm2 process with its ID, name, port, status, uptime, restarts, CPU and memory. The port comes from the process name (Name:port).",
+        "Use Restart for a running app, Start for a stopped one and Stop to shut one down.",
+        "Press Logs to open the process page: its folder and script, the newest error lines and the newest output lines."
+      ],
+      "tips": [
+        "The panel's own process is marked (this panel). It can be restarted but not stopped, so you cannot lock yourself out.",
+        "Name new pm2 apps Name:port (for example Shop:3005) so the Port column fills in by itself.",
+        "Every restart, start and stop is recorded in the Activity log."
+      ]
+    },
+    {
+      "id": "admin",
+      "title": "Admins, settings and the activity log",
+      "image": "settings.png",
+      "steps": [
+        "Settings → Admins: add, edit or delete the people who can sign in.",
+        "Settings → Panel settings: Cloudflare token, server IP, mail server hostname, Let's Encrypt email and the DMARC policy used for new records.",
+        "Settings → UI settings: the panel name, colours, logos, the server status card and — when encryption keys are installed — which traffic is encrypted.",
+        "Settings → Activity log: every change, who made it and whether the server accepted it."
+      ],
+      "tips": [
+        "You cannot delete your own admin account."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "My new site shows “Not resolving” or “Points elsewhere”.",
+      "a": "The domain's A record does not point at the server IP yet. Press Point DNS here (Cloudflare) or update the record at your DNS provider, then wait a few minutes."
+    },
+    {
+      "q": "Issuing SSL failed.",
+      "a": "Let's Encrypt must reach http://<domain>/.well-known/ on this server. Check the DNS status on the site page, turn off the Cloudflare proxy for the name, and try again. The error is shown on the site page and in the Activity log."
+    },
+    {
+      "q": "Mail sent from my domain lands in spam.",
+      "a": "Open the email domain and make sure MX, SPF, DKIM and DMARC all show ok. Press Publish DNS in Cloudflare if any is missing."
+    },
+    {
+      "q": "Which settings do I give to a mail app?",
+      "a": "They are on the email domain's page under Mail client settings: IMAP port 993 (SSL), SMTP port 465 (SSL) or 587 (STARTTLS), username = the full email address."
+    },
+    {
+      "q": "Can the panel break the existing projects on the server?",
+      "a": "No. It only writes nginx files it created itself, refuses names another configuration already uses, and tests nginx before every reload."
+    },
+    {
+      "q": "Is importing a site risky?",
+      "a": "No. Import moves the nginx file unchanged and keeps a copy. nginx -t runs before anything goes live, and a failure puts the file back. Stop managing returns it to sites-enabled at any time."
+    },
+    {
+      "q": "Why can't I stop the panel's own pm2 process?",
+      "a": "Stopping it would take this panel offline, and you would need SSH to start it again. Restart is allowed."
+    },
+    {
+      "q": "The Node apps table says pm2 did not return a process list.",
+      "a": "The panel uses the pm2 of the user it runs as. Run the deploy script again: it records where pm2 lives (PANEL_PM2_BIN and PANEL_PM2_HOME in the API .env)."
+    }
+  ]
+}

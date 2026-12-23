@@ -1,0 +1,45 @@
+<?php
+
+/*
+| Ariya Panel — server-management settings.
+|
+| Values here are the DEFAULTS; anything an admin saves on the Settings screen
+| (app/Services/Settings.php) wins over them at runtime, so a wrong IP or mail host
+| can be fixed without a redeploy.
+*/
+return [
+    'helper' => [
+        // sudo: run the root helper through `sudo -n` (the server).
+        // fake: answer from app/Services/FakeHelper.php (local development, no root).
+        'mode' => env('PANEL_HELPER_MODE', 'sudo'),
+        'path' => env('PANEL_HELPER_PATH', '/usr/local/sbin/cpanel-helper'),
+    ],
+
+    // Public IPv4 of this server: the A records the panel creates and the SPF ip4.
+    'server_ip' => env('PANEL_SERVER_IP', ''),
+
+    // The MX target every hosted mail domain points at.
+    'mail_host' => env('PANEL_MAIL_HOST', ''),
+
+    // Where each managed site lives: <sites_root>/<domain>/public_html
+    'sites_root' => env('PANEL_SITES_ROOT', '/var/www/hosted'),
+
+    // Read directly (no root needed) to list the vhosts the panel does not manage.
+    'nginx_enabled' => env('PANEL_NGINX_ENABLED', '/etc/nginx/sites-enabled'),
+
+    'certbot_email' => env('PANEL_CERTBOT_EMAIL', ''),
+
+    'dmarc_policy' => env('PANEL_DMARC_POLICY', 'quarantine'),
+
+    // The panel user's pm2 (Services → Node apps). deploy.sh fills these in.
+    'pm2' => [
+        'bin' => env('PANEL_PM2_BIN') ?: 'pm2',
+        'home' => env('PANEL_PM2_HOME') ?: (getenv('HOME') ?: '/root') . '/.pm2',
+        // The panel's own process: restart allowed, stop refused.
+        'self' => env('PANEL_PM2_SELF') ?: 'AriyaCpanel:3120',
+    ],
+
+    // How long a Personal Access Token lives (minutes). The token sits in
+    // localStorage while payload encryption is on, so it must expire.
+    'token_ttl' => (int) env('PANEL_TOKEN_TTL', 60 * 24 * 7),
+];

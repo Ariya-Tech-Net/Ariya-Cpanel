@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Pages;
+
+use AriyaTech\DynamicUI\enums\LucideIcons;
+use AriyaTech\DynamicUI\Models\Sidebar\DynamicSidebar;
+use AriyaTech\DynamicUI\Models\Sidebar\SidebarItem;
+
+/** The nav, sent with the session (§9.6). The platform-settings link is appended to "Server" by the package. */
+class PanelSidebar
+{
+    public static function make(): DynamicSidebar
+    {
+        return DynamicSidebar::make(config('app.name'), '/')
+            ->variant('panel')
+            ->items([
+                SidebarItem::make('/', 'Home', LucideIcons::LayoutDashboard)->exact(),
+                SidebarItem::make('', 'Domains', LucideIcons::Globe)->children(
+                    SidebarItem::make('/sites', 'Sites', LucideIcons::Globe),
+                    SidebarItem::make('/server-sites', 'All nginx sites', LucideIcons::Server),
+                    SidebarItem::make('/dns', 'DNS zones', LucideIcons::Network),
+                ),
+                SidebarItem::make('/certificates', 'SSL certificates', LucideIcons::Lock),
+                SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
+                    SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),
+                    SidebarItem::make('/mail/accounts', 'Email accounts', LucideIcons::Inbox),
+                    SidebarItem::make('/mail/forwarders', 'Forwarders', LucideIcons::Forward),
+                    SidebarItem::make('/mail/queue', 'Mail queue', LucideIcons::Mails),
+                ),
+                SidebarItem::make('', 'Settings', LucideIcons::Settings)->children(
+                    SidebarItem::make('/services', 'Services & pm2', LucideIcons::Server),
+                    SidebarItem::make('/activity', 'Activity log', LucideIcons::History),
+                    SidebarItem::make('/admins', 'Admins', LucideIcons::Users),
+                    SidebarItem::make('/settings', 'Panel settings', LucideIcons::Wrench),
+                ),
+            ]);
+    }
+}

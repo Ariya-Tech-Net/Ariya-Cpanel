@@ -1,0 +1,1013 @@
+#!/usr/bin/env python3
+"""
+cpanel-helper — the ONLY part of the Ariya panel that runs as root.
+
+The Laravel API (PHP-FPM runs as the panel user) calls it through sudo:
+
+    sudo -n /usr/local/sbin/cpanel-helper <command> [args...]   (JSON on stdin for some)
+
+and it always answers with one JSON document on stdout. Exit code 0 = ok,
+1 = refused/failed (the JSON then carries "error").
+
+Why a fixed command set instead of "run this nginx -t / certbot for me":
+sudoers grants this one file NOPASSWD, so whatever it accepts is what any process
+running as the panel user can do as root. Every argument is therefore validated against a
+strict pattern, paths are BUILT here from validated names (never taken from the
+caller), and configs are rendered from a template rather than accepted as text.
+
+Install (done by server/setup-root.sh):
+    install -o root -g root -m 0755 cpanel-helper /usr/local/sbin/cpanel-helper
+    echo '<panel-user> ALL=(root) NOPASSWD: /usr/local/sbin/cpanel-helper' > /etc/sudoers.d/cpanel-helper
+"""
+
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+# --------------------------------------------------------------------------
+# Layout (defaults; setup-root.sh writes overrides in /etc/cpanel-helper.conf)
+# --------------------------------------------------------------------------
+CONF = {
+    "sites_root": "/var/www/hosted",
+    "nginx_available": "/etc/nginx/sites-available/cpanel",
+    "nginx_enabled": "/etc/nginx/sites-enabled",
+    "acme_root": "/var/www/html",
+    "site_owner": "www-data",
+    "php_socket": "/run/php/php8.2-fpm.sock",
+    "certbot_email": "",
+    "dkim_keys": "/etc/opendkim/keys",
+    "dkim_keytable": "/etc/opendkim/KeyTable",
+    "dkim_signingtable": "/etc/opendkim/SigningTable",
+    "dkim_trustedhosts": "/etc/opendkim/TrustedHosts",
+    "mail_root": "/var/mail/vhosts",
+    "letsencrypt_live": "/etc/letsencrypt/live",
+}
+
+try:
+    with open("/etc/cpanel-helper.conf") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() in CONF:
+                    CONF[k.strip()] = v.strip()
+except FileNotFoundError:
+    pass
+
+MANAGED_MARK = "# managed-by: ariya-cpanel"
+SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
+# What each service may be asked to do. A reload where the daemon supports one, so
+# a click never drops live connections when it does not have to.
+SERVICE_ACTIONS = {
+    "nginx": "reload",
+    "php8.2-fpm": "reload",
+    "postfix": "reload",
+    "dovecot": "reload",
+    "opendkim": "restart",
+    "redis-server": "restart",
+    "fail2ban": "reload",
+    "mariadb": "restart",
+}
+
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:(?!-)[a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,63}$")
+LOCAL_RE = re.compile(r"^[a-z0-9._%+-]{1,64}$")
+CERT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,252}$")
+SELECTOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+QUEUE_ID_RE = re.compile(r"^[A-Za-z0-9]{5,20}$")
+
+
+class Refused(Exception):
+    pass
+
+
+def out(data, code=0):
+    sys.stdout.write(json.dumps(data))
+    sys.stdout.write("\n")
+    sys.exit(code)
+
+
+def run(cmd, timeout=60, input_text=None):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=input_text)
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def read_stdin_json():
+    raw = sys.stdin.read()
+    if len(raw) > 262144:
+        raise Refused("input too large")
+    try:
+        data = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        raise Refused("stdin is not valid JSON")
+    if not isinstance(data, dict):
+        raise Refused("stdin must be a JSON object")
+    return data
+
+
+def domain(value):
+    value = str(value or "").strip().lower().rstrip(".")
+    if not DOMAIN_RE.match(value):
+        raise Refused(f"invalid domain: {value!r}")
+    return value
+
+
+def cert_name(value):
+    value = str(value or "").strip().lower()
+    if not CERT_NAME_RE.match(value) or ".." in value:
+        raise Refused(f"invalid certificate name: {value!r}")
+    return value
+
+
+def email(value):
+    value = str(value or "").strip().lower()
+    if "@" not in value:
+        raise Refused(f"invalid email: {value!r}")
+    local, dom = value.rsplit("@", 1)
+    if not LOCAL_RE.match(local) or local.startswith(".") or ".." in local:
+        raise Refused(f"invalid email: {value!r}")
+    return local, domain(dom)
+
+
+def write_atomic(path, content, mode=0o644, owner=None):
+    d = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".cpanel-")
+    with os.fdopen(fd, "w") as fh:
+        fh.write(content)
+    os.chmod(tmp, mode)
+    if owner:
+        shutil.chown(tmp, *owner)
+    os.replace(tmp, path)
+
+
+def nginx_test():
+    code, output = run(["nginx", "-t"], timeout=30)
+    return code == 0, output
+
+
+def nginx_reload():
+    code, output = run(["systemctl", "reload", "nginx"], timeout=30)
+    if code != 0:
+        raise Refused("nginx reload failed: " + output[-2000:])
+
+
+# --------------------------------------------------------------------------
+# Sites
+# --------------------------------------------------------------------------
+
+def site_paths(dom):
+    return (
+        os.path.join(CONF["nginx_available"], dom + ".conf"),
+        os.path.join(CONF["nginx_enabled"], "cpanel-" + dom + ".conf"),
+        os.path.join(CONF["sites_root"], dom),
+    )
+
+
+def server_names_elsewhere(own_file):
+    """Every server_name token defined by vhosts this helper does NOT manage."""
+    names = {}
+    for f in glob.glob(os.path.join(CONF["nginx_enabled"], "*")):
+        real = os.path.realpath(f)
+        if real == os.path.realpath(own_file):
+            continue
+        try:
+            text = open(real, errors="replace").read()
+        except OSError:
+            continue
+        for m in re.finditer(r"server_name\s+([^;]+);", text):
+            for token in m.group(1).split():
+                names.setdefault(token.lower(), os.path.basename(f))
+    return names
+
+
+def render_vhost(cfg):
+    dom = cfg["domain"]
+    names = " ".join([dom] + cfg["aliases"])
+    root = os.path.join(CONF["sites_root"], dom, "public_html")
+    log = f"/var/log/nginx/{dom}"
+    body_size = f"{cfg['max_body_mb']}M"
+
+    if cfg["type"] == "proxy":
+        location = f"""    location / {{
+        proxy_pass http://127.0.0.1:{cfg['proxy_port']};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300;
+    }}"""
+        root_line = ""
+    elif cfg["type"] == "php":
+        location = f"""    index index.php index.html;
+
+    location / {{
+        try_files $uri $uri/ /index.php?$query_string;
+    }}
+
+    location ~ \\.php$ {{
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:{CONF['php_socket']};
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+        fastcgi_read_timeout 300;
+    }}
+
+    location ~ /\\.(?!well-known) {{
+        deny all;
+    }}"""
+        root_line = f"    root {root};\n"
+    else:  # static (also SPA-friendly)
+        location = """    index index.html index.htm;
+
+    location / {
+        try_files $uri $uri/ """ + ("/index.html" if cfg["spa"] else "=404") + """;
+    }
+
+    location ~ /\\.(?!well-known) {
+        deny all;
+    }"""
+        root_line = f"    root {root};\n"
+
+    acme = f"""    location ^~ /.well-known/acme-challenge/ {{
+        root {CONF['acme_root']};
+    }}"""
+
+    common = f"""    access_log {log}.access.log;
+    error_log  {log}.error.log;
+    client_max_body_size {body_size};
+"""
+    blocks = [MANAGED_MARK, f"# domain: {dom}", f"# type: {cfg['type']}", ""]
+
+    if cfg["ssl"]:
+        live = os.path.join(CONF["letsencrypt_live"], cfg["cert_name"])
+        if cfg["force_https"]:
+            http = f"""server {{
+    listen 80;
+    listen [::]:80;
+    server_name {names};
+
+{acme}
+
+    location / {{
+        return 301 https://$host$request_uri;
+    }}
+}}"""
+        else:
+            http = f"""server {{
+    listen 80;
+    listen [::]:80;
+    server_name {names};
+{root_line}{common}
+{acme}
+
+{location}
+}}"""
+        https = f"""server {{
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name {names};
+    ssl_certificate {live}/fullchain.pem;
+    ssl_certificate_key {live}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+    add_header X-Content-Type-Options nosniff;
+{root_line}{common}
+{acme}
+
+{location}
+}}"""
+        blocks += [http, "", https]
+    else:
+        blocks.append(f"""server {{
+    listen 80;
+    listen [::]:80;
+    server_name {names};
+{root_line}{common}
+{acme}
+
+{location}
+}}""")
+    return "\n".join(blocks) + "\n"
+
+
+def placeholder_page(dom):
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>{dom}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f5f7fb;color:#1f2937">
+<div style="text-align:center"><h1 style="margin:0 0 .5rem">{dom}</h1>
+<p style="color:#6b7280">This site was created with Ariya Panel. Upload your files to <code>public_html</code>.</p></div>
+</body></html>
+"""
+
+
+# --------------------------------------------------------------------------
+# Imported ("custom") vhosts — the hand-written configs the panel took over
+# --------------------------------------------------------------------------
+ADOPT_DIR = "/var/lib/cpanel-helper/adopted"
+PANEL_OWN_FILES = {"ariya-panel.conf"}
+MAX_CONFIG = 200_000
+
+# nginx's master process runs as root and opens/creates the files these name, so a
+# free-form config would let anyone who can call this helper write files as root.
+FORBIDDEN_DIRECTIVES = re.compile(
+    r"^(load_module|user|pid|env|daemon|master_process|worker_\w+|lock_file|ssl_engine|"
+    r"working_directory|thread_pool|google_perftools_profiles|perl\w*|js_\w+|lua\w*|\w+_by_lua\w*|"
+    r"\w+_temp_path|\w+_cache_path)$")
+FILE_DIRECTIVES = re.compile(r"(certificate|_file$|dhparam|_crl$|ssl_session_ticket_key)")
+LOG_DIRECTIVES = {"access_log", "error_log"}
+
+
+def clean_path(value):
+    value = value.strip("\"'")
+    if ".." in value.split("/"):
+        raise Refused(f"path {value!r} may not contain '..'")
+    return value
+
+
+def check_custom_config(text):
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("config is empty")
+    if len(text) > MAX_CONFIG:
+        raise Refused("config is too large")
+    if "\x00" in text:
+        raise Refused("config contains a NUL byte")
+    body = re.sub(r"#[^\n]*", "", text)
+    if not re.search(r"\bserver\s*\{", body):
+        raise Refused("config must contain at least one server { } block")
+    for m in re.finditer(r"(?:^|[;{}])\s*([a-z_][a-z0-9_]*)\s+([^;{}]*)", body):
+        name, args = m.group(1), m.group(2).split()
+        if FORBIDDEN_DIRECTIVES.match(name):
+            raise Refused(f"directive '{name}' is not allowed in a site config")
+        if name == "include" and args:
+            path = clean_path(args[0])
+            if path.startswith("/") and not path.startswith(("/etc/nginx/", "/etc/letsencrypt/")):
+                raise Refused(f"include {path}: only files under /etc/nginx or /etc/letsencrypt")
+        elif name in LOG_DIRECTIVES and args:
+            path = clean_path(args[0])
+            if path not in ("off", "stderr") and not path.startswith(("syslog:", "/var/log/nginx/")):
+                raise Refused(f"{name} {path}: logs must go to /var/log/nginx/")
+        elif FILE_DIRECTIVES.search(name) and args:
+            path = clean_path(args[0])
+            if path.startswith("/") and not path.startswith(("/etc/letsencrypt/", "/etc/ssl/", "/etc/nginx/")):
+                raise Refused(f"{name} {path}: only files under /etc/letsencrypt, /etc/ssl or /etc/nginx")
+    return text
+
+
+def config_hostnames(text):
+    """Real hostnames in a config's server_name lines (no _, wildcards or regexes)."""
+    body = re.sub(r"#[^\n]*", "", text)
+    hosts = []
+    for m in re.finditer(r"server_name\s+([^;]+);", body):
+        for token in m.group(1).split():
+            token = token.lower().rstrip(".")
+            if DOMAIN_RE.match(token) and token not in hosts:
+                hosts.append(token)
+    return hosts
+
+
+def importable(text):
+    """Only plain site vhosts: no default/catch-all servers, wildcards or regex names."""
+    body = re.sub(r"#[^\n]*", "", text)
+    if re.search(r"\bdefault_server\b", body) or not config_hostnames(text):
+        return False
+    for m in re.finditer(r"server_name\s+([^;]+);", body):
+        if any(t.startswith(("*", "~", ".")) or t.endswith("*") or t == "_" for t in m.group(1).split()):
+            return False
+    return True
+
+
+def strip_mark(text):
+    lines = text.splitlines(True)
+    while lines and lines[0].startswith(MANAGED_MARK):
+        lines.pop(0)
+    return "".join(lines)
+
+
+def adopt_meta_path(dom):
+    return os.path.join(ADOPT_DIR, dom + ".json")
+
+
+def cmd_site_adopt(_args):
+    """Move a hand-written vhost from sites-enabled under the panel, unchanged."""
+    data = read_stdin_json()
+    name = str(data.get("file") or "")
+    if not re.match(r"^[A-Za-z0-9._-]{1,200}$", name) or name.startswith("cpanel-") or name in PANEL_OWN_FILES:
+        raise Refused(f"cannot import {name!r}")
+    link = os.path.join(CONF["nginx_enabled"], name)
+    if not os.path.lexists(link):
+        raise Refused(f"{name} is not in {CONF['nginx_enabled']}")
+    real = os.path.realpath(link)
+    text = open(real, errors="replace").read()
+    if not importable(text):
+        raise Refused(f"{name} is a default, wildcard or catch-all server; it stays as it is")
+    hosts = config_hostnames(text)
+    # The file is usually named after its main site (otlub.uat… rather than admin.otlub…).
+    stem = re.sub(r"\.conf$", "", name.lower())
+    dom = stem if stem in hosts else min(hosts, key=len)
+    hosts = [dom] + [h for h in hosts if h != dom]
+    conf_path, link_path, _ = site_paths(dom)
+    if os.path.exists(conf_path) or os.path.lexists(link_path):
+        raise Refused(f"{dom} is already managed by the panel")
+
+    os.makedirs(ADOPT_DIR, mode=0o700, exist_ok=True)
+    os.makedirs(CONF["nginx_available"], exist_ok=True)
+    was_link = os.path.islink(link)
+    meta = {"file": name, "link": link, "real": real, "was_link": was_link, "adopted_at": int(time.time())}
+    # Keep an untouched copy, whatever happens later.
+    shutil.copy2(real, os.path.join(ADOPT_DIR, dom + ".orig"))
+
+    write_atomic(conf_path, f"{MANAGED_MARK} (imported from {name})\n" + text)
+    if was_link:
+        os.unlink(link)
+    else:
+        os.replace(link, os.path.join(ADOPT_DIR, dom + ".enabled-file"))
+    os.symlink(conf_path, link_path)
+
+    ok, output = nginx_test()
+    if not ok:
+        os.unlink(link_path)
+        os.unlink(conf_path)
+        if was_link:
+            os.symlink(real, link)
+        else:
+            os.replace(os.path.join(ADOPT_DIR, dom + ".enabled-file"), link)
+        raise Refused("nginx rejected the moved config (nothing was changed):\n" + output[-3000:])
+
+    write_atomic(adopt_meta_path(dom), json.dumps(meta), mode=0o600)
+    nginx_reload()
+    cert = re.search(r"ssl_certificate\s+/etc/letsencrypt/live/([^/\s]+)/", text)
+    out({"ok": True, "domain": dom, "aliases": hosts[1:], "config": text, "file": name,
+         "ssl": bool(cert), "cert_name": cert.group(1) if cert else None})
+
+
+def release_adopted(dom, conf_path, link_path):
+    """Give an imported vhost back to its original place, with the panel's edits."""
+    meta = json.load(open(adopt_meta_path(dom)))
+    current = strip_mark(open(conf_path, errors="replace").read()) if os.path.exists(conf_path) else None
+    enabled = os.path.islink(link_path)
+    # A disabled site goes back to sites-available only, so releasing it does not
+    # switch it on.
+    if meta["was_link"]:
+        target = meta["real"]
+    else:
+        target = meta["link"] if enabled else os.path.join(os.path.dirname(CONF["nginx_enabled"]), "sites-available", meta["file"])
+    if os.path.lexists(meta["link"]):
+        raise Refused(f"{meta['link']} exists again; remove it first")
+    if current is not None:
+        write_atomic(target, current)
+    if enabled:
+        os.unlink(link_path)
+        if meta["was_link"]:
+            os.symlink(meta["real"], meta["link"])
+    if os.path.exists(conf_path):
+        os.unlink(conf_path)
+    ok, output = nginx_test()
+    if not ok:
+        raise Refused("nginx rejected the restored config:\n" + output[-3000:])
+    os.unlink(adopt_meta_path(dom))
+    nginx_reload()
+    return target
+
+
+def cmd_site_apply(_args):
+    data = read_stdin_json()
+    cfg = {
+        "domain": domain(data.get("domain")),
+        "aliases": [],
+        "type": str(data.get("type", "static")),
+        "proxy_port": None,
+        "ssl": bool(data.get("ssl")),
+        "cert_name": None,
+        "force_https": bool(data.get("force_https", True)),
+        "max_body_mb": int(data.get("max_body_mb", 64)),
+        "enabled": bool(data.get("enabled", True)),
+        "spa": bool(data.get("spa", False)),
+    }
+    if cfg["type"] == "custom":
+        return apply_custom(cfg, data)
+    if cfg["type"] not in ("static", "php", "proxy"):
+        raise Refused("type must be static, php, proxy or custom")
+    aliases = data.get("aliases") or []
+    if not isinstance(aliases, list) or len(aliases) > 20:
+        raise Refused("aliases must be a list of at most 20 domains")
+    cfg["aliases"] = sorted({domain(a) for a in aliases} - {cfg["domain"]})
+    if cfg["type"] == "proxy":
+        port = int(data.get("proxy_port") or 0)
+        if not (1024 <= port <= 65535):
+            raise Refused("proxy_port must be between 1024 and 65535")
+        cfg["proxy_port"] = port
+    if not (1 <= cfg["max_body_mb"] <= 2048):
+        raise Refused("max_body_mb must be between 1 and 2048")
+    if cfg["ssl"]:
+        cfg["cert_name"] = cert_name(data.get("cert_name") or cfg["domain"])
+        live = os.path.join(CONF["letsencrypt_live"], cfg["cert_name"])
+        if not os.path.exists(os.path.join(live, "fullchain.pem")):
+            raise Refused(f"certificate '{cfg['cert_name']}' does not exist; issue it first")
+
+    conf_path, link_path, site_dir = site_paths(cfg["domain"])
+
+    # Refuse names another (hand-written) vhost already serves: nginx only WARNS on a
+    # conflicting server_name and then serves whichever it read first, which would
+    # silently hijack — or be hijacked by — an existing project.
+    taken = server_names_elsewhere(conf_path)
+    for name in [cfg["domain"]] + cfg["aliases"]:
+        if name in taken:
+            raise Refused(f"{name} is already served by nginx file {taken[name]}")
+
+    os.makedirs(CONF["nginx_available"], exist_ok=True)
+    public = os.path.join(site_dir, "public_html")
+    created_dir = not os.path.isdir(public)
+    os.makedirs(public, exist_ok=True)
+    os.makedirs(os.path.join(site_dir, "logs"), exist_ok=True)
+    if created_dir:
+        index = os.path.join(public, "index.html")
+        if not os.listdir(public):
+            write_atomic(index, placeholder_page(cfg["domain"]))
+        run(["chown", "-R", f"{CONF['site_owner']}:{CONF['site_owner']}", site_dir])
+
+    backup = None
+    if os.path.exists(conf_path):
+        backup = conf_path + ".bak"
+        shutil.copy2(conf_path, backup)
+    had_link = os.path.islink(link_path)
+
+    write_atomic(conf_path, render_vhost(cfg))
+    if cfg["enabled"]:
+        if not os.path.islink(link_path):
+            os.symlink(conf_path, link_path)
+    elif os.path.islink(link_path):
+        os.unlink(link_path)
+
+    ok, output = nginx_test()
+    if not ok:
+        # Put back exactly what was there: a bad config left in place would make the
+        # NEXT unrelated reload fail and take every site on the box down with it.
+        if backup:
+            os.replace(backup, conf_path)
+        else:
+            os.unlink(conf_path)
+        if had_link and not os.path.islink(link_path):
+            os.symlink(conf_path, link_path)
+        if not had_link and os.path.islink(link_path):
+            os.unlink(link_path)
+        raise Refused("nginx rejected the configuration:\n" + output[-3000:])
+
+    if backup and os.path.exists(backup):
+        os.unlink(backup)
+    nginx_reload()
+    out({"ok": True, "config": conf_path, "root": public, "enabled": cfg["enabled"]})
+
+
+def apply_custom(cfg, data):
+    """Write an imported vhost's config as given (after the safety checks)."""
+    text = check_custom_config(data.get("config"))
+    hosts = config_hostnames(text)
+    if cfg["domain"] not in hosts:
+        raise Refused(f"the config must keep {cfg['domain']} in a server_name line")
+    conf_path, link_path, _ = site_paths(cfg["domain"])
+    old = open(conf_path).read() if os.path.exists(conf_path) else None
+    # Only names this edit ADDS are checked: an imported config may legitimately share
+    # a name with another file (its port-80 redirect lives elsewhere, say).
+    before = set(config_hostnames(old)) if old else set()
+    taken = server_names_elsewhere(conf_path)
+    for name in hosts:
+        if name in taken and name not in before:
+            raise Refused(f"{name} is already served by nginx file {taken[name]}")
+    had_link = os.path.islink(link_path)
+    os.makedirs(CONF["nginx_available"], exist_ok=True)
+    write_atomic(conf_path, f"{MANAGED_MARK} (custom config)\n" + text.rstrip("\n") + "\n")
+    if cfg["enabled"] and not had_link:
+        os.symlink(conf_path, link_path)
+    elif not cfg["enabled"] and had_link:
+        os.unlink(link_path)
+    ok, output = nginx_test()
+    if not ok:
+        if old is None:
+            os.unlink(conf_path)
+        else:
+            write_atomic(conf_path, old)
+        if had_link and not os.path.islink(link_path):
+            os.symlink(conf_path, link_path)
+        if not had_link and os.path.islink(link_path):
+            os.unlink(link_path)
+        raise Refused("nginx rejected the configuration:\n" + output[-3000:])
+    nginx_reload()
+    out({"ok": True, "config": conf_path, "enabled": cfg["enabled"]})
+
+
+def cmd_site_remove(args):
+    if not args:
+        raise Refused("usage: site-remove <domain> [--purge]")
+    dom = domain(args[0])
+    purge = "--purge" in args[1:]
+    conf_path, link_path, site_dir = site_paths(dom)
+    if os.path.exists(adopt_meta_path(dom)):
+        restored = release_adopted(dom, conf_path, link_path)
+        out({"ok": True, "purged": False, "nginx_ok": True, "released_to": restored})
+    if os.path.exists(conf_path):
+        head = open(conf_path, errors="replace").read(200)
+        if MANAGED_MARK not in head:
+            raise Refused("refusing to remove a config this panel did not create")
+    if os.path.islink(link_path):
+        os.unlink(link_path)
+    if os.path.exists(conf_path):
+        os.unlink(conf_path)
+    ok, output = nginx_test()
+    if ok:
+        nginx_reload()
+    purged = False
+    if purge and os.path.isdir(site_dir):
+        # Built from a validated domain under sites_root, never a caller path.
+        real = os.path.realpath(site_dir)
+        if os.path.dirname(real) != os.path.realpath(CONF["sites_root"]):
+            raise Refused("site directory escapes sites_root")
+        shutil.rmtree(real)
+        purged = True
+    out({"ok": True, "purged": purged, "nginx_ok": ok})
+
+
+def cmd_site_disk(_args):
+    """Bytes used by each hosted site (du is slow on big trees; capped by timeout)."""
+    result = {}
+    root = CONF["sites_root"]
+    if os.path.isdir(root):
+        for entry in sorted(os.listdir(root)):
+            path = os.path.join(root, entry)
+            if os.path.isdir(path) and DOMAIN_RE.match(entry):
+                code, output = run(["du", "-sb", path], timeout=60)
+                if code == 0:
+                    result[entry] = int(output.split()[0])
+    out({"ok": True, "sites": result})
+
+
+def cmd_site_log(args):
+    if len(args) < 2:
+        raise Refused("usage: site-log <domain> access|error [lines]")
+    dom = domain(args[0])
+    kind = args[1]
+    if kind not in ("access", "error"):
+        raise Refused("log must be access or error")
+    lines = max(10, min(int(args[2]) if len(args) > 2 else 200, 2000))
+    path = f"/var/log/nginx/{dom}.{kind}.log"
+    if not os.path.exists(path):
+        out({"ok": True, "lines": []})
+    code, output = run(["tail", "-n", str(lines), path], timeout=20)
+    out({"ok": True, "lines": output.splitlines()})
+
+
+# --------------------------------------------------------------------------
+# Certificates
+# --------------------------------------------------------------------------
+
+def parse_certbot_certificates(text):
+    certs = []
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("Certificate Name:"):
+            current = {"name": line.split(":", 1)[1].strip(), "domains": [], "expires_at": None,
+                       "valid": None, "days_left": None, "cert_path": None, "key_path": None}
+            certs.append(current)
+        elif current is None:
+            continue
+        elif line.startswith("Domains:"):
+            current["domains"] = line.split(":", 1)[1].split()
+        elif line.startswith("Expiry Date:"):
+            value = line.split(":", 1)[1].strip()
+            m = re.match(r"(\S+ \S+)\s*\((VALID|INVALID)(?::\s*(-?\d+) days?)?[^)]*\)", value)
+            if m:
+                current["expires_at"] = m.group(1)
+                current["valid"] = m.group(2) == "VALID"
+                current["days_left"] = int(m.group(3)) if m.group(3) else 0
+            else:
+                current["expires_at"] = value
+        elif line.startswith("Certificate Path:"):
+            current["cert_path"] = line.split(":", 1)[1].strip()
+        elif line.startswith("Private Key Path:"):
+            current["key_path"] = line.split(":", 1)[1].strip()
+    return certs
+
+
+def cmd_cert_list(_args):
+    code, output = run(["certbot", "certificates"], timeout=120)
+    if code != 0:
+        raise Refused("certbot certificates failed: " + output[-2000:])
+    out({"ok": True, "certificates": parse_certbot_certificates(output)})
+
+
+def cmd_cert_issue(_args):
+    data = read_stdin_json()
+    domains = data.get("domains") or []
+    if not isinstance(domains, list) or not domains or len(domains) > 50:
+        raise Refused("domains must be a non-empty list of at most 50")
+    domains = list(dict.fromkeys(domain(d) for d in domains))
+    name = cert_name(data.get("cert_name") or domains[0])
+    mail = data.get("email") or CONF["certbot_email"]
+    email(mail)  # validate only
+    cmd = ["certbot", "certonly", "--webroot", "-w", CONF["acme_root"], "--non-interactive",
+           "--agree-tos", "-m", mail, "--cert-name", name, "--expand", "--keep-until-expiring"]
+    if data.get("staging"):
+        cmd.append("--staging")
+    for d in domains:
+        cmd += ["-d", d]
+    code, output = run(cmd, timeout=240)
+    if code != 0:
+        raise Refused("certbot failed:\n" + output[-4000:])
+    # Postfix/Dovecot keep the old cert in memory; nginx too. A reload picks up the
+    # renewed files for every vhost that references this name.
+    nginx_test_ok, _ = nginx_test()
+    if nginx_test_ok:
+        nginx_reload()
+    out({"ok": True, "cert_name": name, "domains": domains, "output": output[-4000:]})
+
+
+def cert_references(name):
+    pattern = f"/live/{name}/"
+    hits = []
+    for path in glob.glob("/etc/nginx/sites-enabled/*") + ["/etc/postfix/main.cf", "/etc/dovecot/conf.d/10-ssl.conf", "/etc/postfix/vmail_ssl.map"]:
+        try:
+            if pattern in open(os.path.realpath(path), errors="replace").read():
+                hits.append(os.path.basename(path))
+        except OSError:
+            continue
+    return hits
+
+
+def cmd_cert_delete(args):
+    if not args:
+        raise Refused("usage: cert-delete <name>")
+    name = cert_name(args[0])
+    refs = cert_references(name)
+    if refs:
+        raise Refused(f"certificate '{name}' is still used by: " + ", ".join(refs))
+    code, output = run(["certbot", "delete", "--cert-name", name, "--non-interactive"], timeout=120)
+    if code != 0:
+        raise Refused("certbot delete failed: " + output[-2000:])
+    out({"ok": True})
+
+
+def cmd_cert_renew(args):
+    if not args:
+        raise Refused("usage: cert-renew <name> [--force]")
+    name = cert_name(args[0])
+    cmd = ["certbot", "renew", "--cert-name", name, "--non-interactive", "--no-random-sleep-on-renew"]
+    if "--force" in args[1:]:
+        cmd.append("--force-renewal")
+    code, output = run(cmd, timeout=240)
+    if code != 0:
+        raise Refused("certbot renew failed:\n" + output[-4000:])
+    ok, _ = nginx_test()
+    if ok:
+        nginx_reload()
+    for svc in ("postfix", "dovecot"):
+        if cert_references(name):
+            run(["systemctl", "reload", svc], timeout=30)
+    out({"ok": True, "output": output[-4000:]})
+
+
+# --------------------------------------------------------------------------
+# DKIM (OpenDKIM, refile KeyTable/SigningTable as CyberPanel left them)
+# --------------------------------------------------------------------------
+
+def dkim_public_record(private_key):
+    code, der = run(["openssl", "rsa", "-in", private_key, "-pubout", "-outform", "PEM"], timeout=20)
+    if code != 0:
+        raise Refused("cannot read DKIM key: " + der[-500:])
+    b64 = "".join(l for l in der.splitlines() if l and not l.startswith("-----"))
+    return f"v=DKIM1; k=rsa; p={b64}"
+
+
+def dkim_key_path(dom, selector):
+    return os.path.join(CONF["dkim_keys"], dom, selector + ".private")
+
+
+def table_lines(path):
+    try:
+        return open(path).read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def cmd_dkim_show(args):
+    if not args:
+        raise Refused("usage: dkim-show <domain>")
+    dom = domain(args[0])
+    # Find the selector actually configured for this domain in the KeyTable.
+    for line in table_lines(CONF["dkim_keytable"]):
+        parts = line.split()
+        if len(parts) == 2 and not line.startswith("#"):
+            fields = parts[1].split(":")
+            if len(fields) == 3 and fields[0] == dom:
+                selector, key = fields[1], fields[2]
+                if os.path.exists(key):
+                    out({"ok": True, "exists": True, "selector": selector,
+                         "host": f"{selector}._domainkey.{dom}", "value": dkim_public_record(key)})
+    out({"ok": True, "exists": False})
+
+
+def cmd_dkim_generate(args):
+    if not args:
+        raise Refused("usage: dkim-generate <domain> [selector] [--force]")
+    dom = domain(args[0])
+    selector = args[1] if len(args) > 1 and not args[1].startswith("--") else "default"
+    if not SELECTOR_RE.match(selector):
+        raise Refused("invalid selector")
+    force = "--force" in args
+    key_dir = os.path.join(CONF["dkim_keys"], dom)
+    key = dkim_key_path(dom, selector)
+    if os.path.exists(key) and not force:
+        raise Refused("a DKIM key already exists for this domain; use force to rotate it")
+    os.makedirs(key_dir, exist_ok=True)
+    code, output = run(["opendkim-genkey", "-b", "2048", "-h", "sha256", "-r", "-d", dom, "-s", selector, "-D", key_dir], timeout=60)
+    if code != 0:
+        raise Refused("opendkim-genkey failed: " + output[-1000:])
+    run(["chown", "-R", "opendkim:opendkim", key_dir])
+    os.chmod(key, 0o600)
+
+    entry = f"{selector}._domainkey.{dom}"
+    keytable = [l for l in table_lines(CONF["dkim_keytable"]) if not (l.split() and l.split()[0].endswith(f"._domainkey.{dom}"))]
+    keytable.append(f"{entry} {dom}:{selector}:{key}")
+    signing = [l for l in table_lines(CONF["dkim_signingtable"]) if not (l.split() and l.split()[0] == f"*@{dom}")]
+    signing.append(f"*@{dom} {entry}")
+    write_atomic(CONF["dkim_keytable"], "\n".join(keytable) + "\n")
+    write_atomic(CONF["dkim_signingtable"], "\n".join(signing) + "\n")
+    trusted = table_lines(CONF["dkim_trustedhosts"])
+    if dom not in trusted and f"*.{dom}" not in trusted:
+        write_atomic(CONF["dkim_trustedhosts"], "\n".join(trusted + [f"*.{dom}"]) + "\n")
+    code, output = run(["systemctl", "restart", "opendkim"], timeout=30)
+    if code != 0:
+        raise Refused("opendkim restart failed: " + output[-1000:])
+    out({"ok": True, "selector": selector, "host": entry, "value": dkim_public_record(key)})
+
+
+def cmd_dkim_remove(args):
+    if not args:
+        raise Refused("usage: dkim-remove <domain>")
+    dom = domain(args[0])
+    keytable = [l for l in table_lines(CONF["dkim_keytable"]) if not (l.split() and l.split()[0].endswith(f"._domainkey.{dom}"))]
+    signing = [l for l in table_lines(CONF["dkim_signingtable"]) if not (l.split() and l.split()[0] == f"*@{dom}")]
+    write_atomic(CONF["dkim_keytable"], "\n".join(keytable) + "\n")
+    write_atomic(CONF["dkim_signingtable"], "\n".join(signing) + "\n")
+    key_dir = os.path.join(CONF["dkim_keys"], dom)
+    if os.path.isdir(key_dir) and os.path.dirname(os.path.realpath(key_dir)) == os.path.realpath(CONF["dkim_keys"]):
+        shutil.rmtree(key_dir)
+    run(["systemctl", "restart", "opendkim"], timeout=30)
+    out({"ok": True})
+
+
+# --------------------------------------------------------------------------
+# Mail storage / queue
+# --------------------------------------------------------------------------
+
+def cmd_mail_usage(_args):
+    usage = {}
+    root = CONF["mail_root"]
+    if os.path.isdir(root):
+        for dom in os.listdir(root):
+            ddir = os.path.join(root, dom)
+            if not (os.path.isdir(ddir) and DOMAIN_RE.match(dom)):
+                continue
+            for user in os.listdir(ddir):
+                udir = os.path.join(ddir, user)
+                if os.path.isdir(udir) and LOCAL_RE.match(user):
+                    code, output = run(["du", "-sb", udir], timeout=60)
+                    if code == 0:
+                        usage[f"{user}@{dom}"] = int(output.split()[0])
+    out({"ok": True, "usage": usage})
+
+
+def cmd_mailbox_purge(args):
+    if not args:
+        raise Refused("usage: mailbox-purge <email>")
+    local, dom = email(args[0])
+    path = os.path.join(CONF["mail_root"], dom, local)
+    real = os.path.realpath(path)
+    if os.path.dirname(os.path.dirname(real)) != os.path.realpath(CONF["mail_root"]):
+        raise Refused("mailbox path escapes mail root")
+    if os.path.isdir(real):
+        shutil.rmtree(real)
+        out({"ok": True, "purged": True})
+    out({"ok": True, "purged": False})
+
+
+def cmd_mail_queue(_args):
+    code, output = run(["postqueue", "-j"], timeout=30)
+    if code != 0:
+        raise Refused("postqueue failed: " + output[-1000:])
+    items = []
+    for line in output.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            q = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        recipients = q.get("recipients") or []
+        items.append({
+            "id": q.get("queue_id"),
+            "queue": q.get("queue_name"),
+            "arrival": q.get("arrival_time"),
+            "size": q.get("message_size"),
+            "sender": q.get("sender"),
+            "recipients": [r.get("address") for r in recipients],
+            "reason": "; ".join(r.get("delay_reason", "") for r in recipients if r.get("delay_reason")),
+        })
+    out({"ok": True, "queue": items})
+
+
+def cmd_mail_queue_action(args):
+    if not args or args[0] not in ("flush", "delete", "delete-all"):
+        raise Refused("usage: mail-queue-action flush|delete <id>|delete-all")
+    if args[0] == "flush":
+        code, output = run(["postqueue", "-f"], timeout=60)
+    elif args[0] == "delete-all":
+        code, output = run(["postsuper", "-d", "ALL"], timeout=60)
+    else:
+        if len(args) < 2 or not QUEUE_ID_RE.match(args[1]):
+            raise Refused("invalid queue id")
+        code, output = run(["postsuper", "-d", args[1]], timeout=60)
+    if code != 0:
+        raise Refused(output[-1000:])
+    out({"ok": True, "output": output[-1000:]})
+
+
+# --------------------------------------------------------------------------
+# Server
+# --------------------------------------------------------------------------
+
+def cmd_status(_args):
+    services = {}
+    for svc in SERVICES:
+        code, output = run(["systemctl", "is-active", svc], timeout=10)
+        services[svc] = output.strip() or "unknown"
+    code, output = run(["postqueue", "-j"], timeout=20)
+    queue = sum(1 for l in output.splitlines() if l.strip().startswith("{")) if code == 0 else None
+    out({"ok": True, "services": services, "mail_queue": queue})
+
+
+def cmd_service(args):
+    if not args or args[0] not in SERVICE_ACTIONS:
+        raise Refused("unknown service")
+    svc = args[0]
+    action = SERVICE_ACTIONS[svc]
+    if svc == "nginx":
+        ok, output = nginx_test()
+        if not ok:
+            raise Refused("nginx -t failed, not reloading:\n" + output[-2000:])
+    code, output = run(["systemctl", action, svc], timeout=60)
+    if code != 0:
+        raise Refused(f"systemctl {action} {svc} failed: " + output[-1000:])
+    time.sleep(1)
+    code, state = run(["systemctl", "is-active", svc], timeout=10)
+    out({"ok": True, "service": svc, "action": action, "state": state.strip()})
+
+
+COMMANDS = {
+    "site-apply": cmd_site_apply,
+    "site-remove": cmd_site_remove,
+    "site-adopt": cmd_site_adopt,
+    "site-disk": cmd_site_disk,
+    "site-log": cmd_site_log,
+    "cert-list": cmd_cert_list,
+    "cert-issue": cmd_cert_issue,
+    "cert-delete": cmd_cert_delete,
+    "cert-renew": cmd_cert_renew,
+    "dkim-show": cmd_dkim_show,
+    "dkim-generate": cmd_dkim_generate,
+    "dkim-remove": cmd_dkim_remove,
+    "mail-usage": cmd_mail_usage,
+    "mailbox-purge": cmd_mailbox_purge,
+    "mail-queue": cmd_mail_queue,
+    "mail-queue-action": cmd_mail_queue_action,
+    "status": cmd_status,
+    "service": cmd_service,
+}
+
+
+def main():
+    if os.geteuid() != 0:
+        out({"ok": False, "error": "cpanel-helper must run as root (via sudo)"}, 1)
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        out({"ok": False, "error": "unknown command", "commands": sorted(COMMANDS)}, 1)
+    try:
+        COMMANDS[sys.argv[1]](sys.argv[2:])
+    except Refused as e:
+        out({"ok": False, "error": str(e)}, 1)
+    except (ValueError, TypeError) as e:
+        out({"ok": False, "error": f"invalid argument: {e}"}, 1)
+    except subprocess.TimeoutExpired as e:
+        out({"ok": False, "error": f"timed out: {' '.join(e.cmd[:2])}"}, 1)
+
+
+if __name__ == "__main__":
+    main()

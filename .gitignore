@@ -1,0 +1,18 @@
+# Install settings and secrets — never commit
+server/panel.env
+.panel-secrets
+.uat-secrets
+.first-admin
+auth.json
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

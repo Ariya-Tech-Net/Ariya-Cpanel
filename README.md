@@ -1,0 +1,119 @@
+# Ariya cPanel
+
+A free, cPanel-style control panel for one Linux server. Manage websites, SSL certificates,
+DNS and email from the browser, plus the server's services and pm2 Node apps.
+It is built with **Laravel 11** (API) and **Nuxt 4** on Ariya Tech's **DynamicUI**, with
+encrypted request and response payloads.
+
+![Home screen](nuxt/public/guide/home.png)
+
+## Features
+
+- **Sites**: add a domain with aliases as static files, PHP (Laravel, WordPress…) or a
+  reverse proxy to a local port. The same form can also create the Cloudflare A record,
+  issue a Let's Encrypt certificate and enable email. Edit, disable, view recent nginx errors.
+- **Import existing sites**: take the hand-written nginx files already on the server under
+  the panel with one click per file, or *Import all*. Files are moved unchanged, checked
+  with `nginx -t`, rolled back on failure, editable in the panel, and can be handed back at any time.
+- **SSL certificates**: list, issue, renew, delete (a certificate still in use can't be deleted).
+- **DNS**: Cloudflare zones and records (needs an API token with Zone Read + DNS Edit).
+- **Email** on an existing Postfix/Dovecot virtual-mail database: domains, accounts,
+  forwarders and catch-all, DKIM keys, the mail queue, and a *DNS records for email*
+  table that checks MX, SPF, DKIM and DMARC live and publishes them to Cloudflare.
+- **Services & pm2**: reload or restart nginx, PHP-FPM, MariaDB, Postfix, Dovecot and
+  more. List the pm2 apps with port, status, uptime, CPU and memory; restart, start,
+  stop, and read their logs.
+- Admin accounts, an activity log of every change, a dark mode, and a built-in **user guide** at `/guide`.
+
+## How it works
+
+```
+browser ──► nginx ──► Nuxt (pm2, 127.0.0.1:3120)           https://BASE_DOMAIN
+                 └──► Laravel API (PHP-FPM, panel user)     https://api.BASE_DOMAIN
+                          │  sudo -n (one sudoers line)
+                          ▼
+                 /usr/local/sbin/cpanel-helper  (Python, root)
+                 nginx · certbot · OpenDKIM · systemctl · postqueue
+```
+
+Laravel never runs as root. Every server change goes through one small root helper
+(`server/cpanel-helper`) that validates every argument. It only writes nginx files it
+owns (`sites-enabled/cpanel-*.conf`), refuses hostnames another file already serves, and
+runs `nginx -t` before every reload, restoring the previous file if the test fails.
+Imported configs are checked for directives that would let nginx (as root) write
+outside `/var/log/nginx` or read keys outside `/etc/letsencrypt`, `/etc/ssl` and `/etc/nginx`.
+
+**Know the trade-off:** any process running as the panel user may call the helper through
+sudo. Run the panel under a user you trust with the server, as you would with cPanel.
+
+## Requirements
+
+- Ubuntu 22.04+ (or Debian) with **nginx**, **PHP 8.2-FPM** (pdo_mysql, mbstring, intl,
+  sodium, openssl, curl), **MariaDB/MySQL**, **certbot** and **Python 3**
+- **Node 20+**, **pnpm** and **pm2** for the panel user
+- For email: Postfix + Dovecot on the usual MySQL virtual-mail schema (`virtual_domains`,
+  `virtual_users`, `virtual_aliases` in a `mailserver` database) and OpenDKIM
+- DNS names `BASE_DOMAIN` and `api.BASE_DOMAIN` pointing at the server
+- **Access to the DynamicUI packages.** They are private Ariya Tech repositories
+  (`gitlab.com/ariya-projects/dynamicui/{php,nuxt}`). Ask Ariya Tech for access and put
+  the clone URLs with your credentials in `server/panel.env`.
+
+## Install
+
+```bash
+# 1. Get the code (as the user that will run the panel — not root)
+git clone https://github.com/AzizMel/ariya-cpanel.git /var/www/sites/cpanel
+cd /var/www/sites/cpanel
+
+# 2. Settings: domain, panel user, certbot email, DynamicUI credentials
+cp server/panel.env.example server/panel.env
+nano server/panel.env
+
+# 3. Root part, once: database, root helper + sudoers line, panel certificate, nginx vhosts
+sudo bash server/setup-root.sh
+
+# 4. Build and start (run again to update)
+bash server/deploy.sh
+```
+
+The first deploy creates the `.env` files, the payload-encryption keys and the first admin.
+Its login is in `/var/www/sites/cpanel/.first-admin`. Then open `https://BASE_DOMAIN`:
+
+1. **Panel settings**: check the server IP and mail host, and paste a Cloudflare token for DNS.
+2. **All nginx sites → Import all** to take your existing sites under the panel.
+
+`server/setup-root.sh` is safe to run again; do so after updating, so the root helper is
+current too.
+
+## Local development
+
+No server needed: the root helper is simulated and SQLite is used.
+
+```bash
+cd api && cp .env.example .env
+# set DB_CONNECTION=sqlite, PANEL_HELPER_MODE=fake, MAIL_DB_DRIVER=sqlite, APP_URL=http://127.0.0.1:8000
+composer install && php artisan key:generate && php artisan migrate --seed && php artisan panel:dev-mail-db
+php artisan serve
+
+cd ../nuxt && cp .env.example .env
+# set NUXT_PUBLIC_API_BASE / NUXT_PUBLIC_DYNAMIC_UI_API_BASE=http://127.0.0.1:8000
+pnpm install && pnpm dev
+```
+
+For `composer install` and `pnpm install` to reach DynamicUI, give git your credentials,
+for example `git config --global url."https://<user>:<token>@gitlab.com/ariya-projects/dynamicui/".insteadOf "https://gitlab.com/ariya-projects/dynamicui/"`.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `api/` | Laravel API: controllers, DynamicUI page schemas, repositories |
+| `nuxt/` | Nuxt front end: login, home, guide; every other screen is rendered from the API's DynamicUI schemas |
+| `server/cpanel-helper` | the root helper (Python, no dependencies) |
+| `server/setup-root.sh` | one-time root setup |
+| `server/deploy.sh` | build, migrate and (re)start, as the panel user |
+| `server/panel.env.example` | install settings |
+
+## License
+
+[MIT](LICENSE) © Ariya Tech. The DynamicUI packages it depends on are licensed separately by Ariya Tech.

@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+
+/**
+ * Cloudflare DNS (v4 API). The domains on this server are on Cloudflare — the
+ * local PowerDNS serves no zones — so DNS records are managed there.
+ *
+ * Needs an API token with Zone:Read + DNS:Edit, saved on the Settings screen.
+ */
+class Cloudflare
+{
+    public const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
+
+    public function __construct(private readonly Settings $settings)
+    {
+    }
+
+    public function configured(): bool
+    {
+        return $this->settings->has('cloudflare_token');
+    }
+
+    private function http(): PendingRequest
+    {
+        $token = $this->settings->get('cloudflare_token');
+        if (! $token) {
+            throw new HelperException('Cloudflare is not connected. Add an API token on the Settings screen.');
+        }
+
+        return Http::baseUrl('https://api.cloudflare.com/client/v4/')
+            ->withToken($token)
+            ->acceptJson()
+            ->timeout(20);
+    }
+
+    /** @return array<string, mixed> */
+    private function send(string $method, string $uri, array $data = []): array
+    {
+        $response = $this->http()->send($method, $uri, $method === 'GET' ? ['query' => $data] : ['json' => $data]);
+        $body = $response->json() ?? [];
+
+        if (! $response->successful() || ! ($body['success'] ?? false)) {
+            $errors = collect($body['errors'] ?? [])->pluck('message')->filter()->implode('; ');
+            throw new HelperException('Cloudflare: ' . ($errors ?: 'HTTP ' . $response->status()));
+        }
+
+        return $body;
+    }
+
+    public function verifyToken(): string
+    {
+        $body = $this->send('GET', 'user/tokens/verify');
+
+        return (string) ($body['result']['status'] ?? 'unknown');
+    }
+
+    /** @return array<int, array{id: string, name: string, status: string, plan: ?string}> */
+    public function zones(bool $fresh = false): array
+    {
+        if ($fresh) {
+            Cache::forget('cf.zones');
+        }
+
+        return Cache::remember('cf.zones', 300, function () {
+            $zones = [];
+            $page = 1;
+            do {
+                $body = $this->send('GET', 'zones', ['per_page' => 50, 'page' => $page]);
+                foreach ($body['result'] as $z) {
+                    $zones[] = [
+                        'id' => $z['id'],
+                        'name' => $z['name'],
+                        'status' => $z['status'],
+                        'plan' => $z['plan']['name'] ?? null,
+                        'name_servers' => $z['name_servers'] ?? [],
+                    ];
+                }
+                $pages = $body['result_info']['total_pages'] ?? 1;
+            } while ($page++ < $pages);
+
+            return $zones;
+        });
+    }
+
+    public function zone(string $id): ?array
+    {
+        return collect($this->zones())->firstWhere('id', $id);
+    }
+
+    /** The zone a hostname belongs to: the longest zone name it ends with. */
+    public function zoneFor(string $hostname): ?array
+    {
+        $hostname = strtolower(rtrim($hostname, '.'));
+
+        return collect($this->zones())
+            ->filter(fn ($z) => $hostname === $z['name'] || str_ends_with($hostname, '.' . $z['name']))
+            ->sortByDesc(fn ($z) => strlen($z['name']))
+            ->first();
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function records(string $zoneId): array
+    {
+        $records = [];
+        $page = 1;
+        do {
+            $body = $this->send('GET', "zones/{$zoneId}/dns_records", ['per_page' => 500, 'page' => $page]);
+            array_push($records, ...$body['result']);
+            $pages = $body['result_info']['total_pages'] ?? 1;
+        } while ($page++ < $pages);
+
+        return $records;
+    }
+
+    public function record(string $zoneId, string $recordId): array
+    {
+        return $this->send('GET', "zones/{$zoneId}/dns_records/{$recordId}")['result'];
+    }
+
+    public function createRecord(string $zoneId, array $record): array
+    {
+        return $this->send('POST', "zones/{$zoneId}/dns_records", $record)['result'];
+    }
+
+    public function updateRecord(string $zoneId, string $recordId, array $record): array
+    {
+        return $this->send('PUT', "zones/{$zoneId}/dns_records/{$recordId}", $record)['result'];
+    }
+
+    public function deleteRecord(string $zoneId, string $recordId): void
+    {
+        $this->send('DELETE', "zones/{$zoneId}/dns_records/{$recordId}");
+    }
+
+    /**
+     * Create the record, or update the one already there for the same name+type.
+     * For TXT records only one whose content starts with the same tag (`v=spf1`,
+     * `v=DMARC1`) is replaced, so an unrelated verification TXT on the apex survives.
+     */
+    public function upsert(string $zoneId, array $record, ?string $matchPrefix = null): string
+    {
+        $existing = collect($this->records($zoneId))
+            ->filter(fn ($r) => $r['type'] === $record['type'] && strtolower($r['name']) === strtolower($record['name']))
+            ->filter(fn ($r) => $matchPrefix === null || str_starts_with(trim($r['content'], '"'), $matchPrefix))
+            ->first();
+
+        if ($existing) {
+            $this->updateRecord($zoneId, $existing['id'], $record);
+
+            return 'updated';
+        }
+
+        $this->createRecord($zoneId, $record);
+
+        return 'created';
+    }
+}

@@ -1,0 +1,84 @@
+<?php
+
+use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\CertificateController;
+use App\Http\Controllers\Admin\DnsController;
+use App\Http\Controllers\Admin\DynamicPageController;
+use App\Http\Controllers\Admin\HomeController;
+use App\Http\Controllers\Admin\MailController;
+use App\Http\Controllers\Admin\ServerController;
+use App\Http\Controllers\Admin\SettingController;
+use App\Http\Controllers\Admin\SiteController;
+use Illuminate\Support\Facades\Route;
+
+/*
+| Everything the panel calls lives under /api/admin. Screens are described by
+| GET /api/admin/dynamic-page (App\Pages\PanelPageResolver); the routes below are
+| the rows, submits and actions those screens point at.
+*/
+Route::prefix('admin')->name('admin.')->group(function () {
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('auth/logout', [AuthController::class, 'logout'])->name('logout');
+        Route::get('auth/check-login-status', [AuthController::class, 'session'])->name('session');
+        Route::get('dynamic-page', DynamicPageController::class)->name('dynamic-page');
+        Route::get('home', HomeController::class)->name('home');
+
+        // Sites
+        Route::get('sites', [SiteController::class, 'index'])->name('sites.index');
+        Route::post('sites', [SiteController::class, 'store'])->name('sites.store');
+        Route::put('sites/{site}', [SiteController::class, 'update'])->name('sites.update');
+        Route::delete('sites/{site}', [SiteController::class, 'destroy'])->name('sites.destroy');
+        Route::post('sites/{site}/ssl', [SiteController::class, 'ssl'])->name('sites.ssl');
+        Route::post('sites/{site}/dns', [SiteController::class, 'dns'])->name('sites.dns');
+        Route::post('sites/{site}/toggle', [SiteController::class, 'toggle'])->name('sites.toggle');
+        Route::get('server-sites', [ServerController::class, 'serverSites'])->name('server-sites.index');
+        Route::post('server-sites/import-all', [ServerController::class, 'importAll'])->name('server-sites.import-all');
+        Route::post('server-sites/{file}/import', [ServerController::class, 'import'])->where('file', '[A-Za-z0-9._\-]+')->name('server-sites.import');
+
+        // Certificates (named by certbot's certificate name, which contains dots)
+        Route::get('certificates', [CertificateController::class, 'index'])->name('certificates.index');
+        Route::post('certificates', [CertificateController::class, 'store'])->name('certificates.store');
+        Route::post('certificates/{name}/renew', [CertificateController::class, 'renew'])->where('name', '[a-z0-9.\-]+')->name('certificates.renew');
+        Route::delete('certificates/{name}', [CertificateController::class, 'destroy'])->where('name', '[a-z0-9.\-]+')->name('certificates.destroy');
+
+        // DNS (Cloudflare)
+        Route::get('dns/zones', [DnsController::class, 'zones'])->name('dns.zones');
+        Route::get('dns/zones/{zone}/records', [DnsController::class, 'records'])->name('dns.records');
+        Route::post('dns/zones/{zone}/records', [DnsController::class, 'store'])->name('dns.records.store');
+        Route::put('dns/zones/{zone}/records/{record}', [DnsController::class, 'update'])->name('dns.records.update');
+        Route::delete('dns/zones/{zone}/records/{record}', [DnsController::class, 'destroy'])->name('dns.records.destroy');
+
+        // Email
+        Route::get('mail/domains', [MailController::class, 'domains'])->name('mail.domains.index');
+        Route::post('mail/domains', [MailController::class, 'storeDomain'])->name('mail.domains.store');
+        Route::delete('mail/domains/{domain}', [MailController::class, 'destroyDomain'])->name('mail.domains.destroy');
+        Route::post('mail/domains/{domain}/dkim', [MailController::class, 'dkim'])->name('mail.domains.dkim');
+        Route::post('mail/domains/{domain}/dns', [MailController::class, 'dns'])->name('mail.domains.dns');
+        Route::get('mail/domains/{domain}/mailboxes/form', [MailController::class, 'mailboxForm'])->name('mail.domains.mailbox-form');
+        Route::get('mail/domains/{domain}/forwarders/form', [MailController::class, 'forwarderForm'])->name('mail.domains.forwarder-form');
+        Route::get('mail/mailboxes', [MailController::class, 'mailboxes'])->name('mail.mailboxes.index');
+        Route::post('mail/mailboxes', [MailController::class, 'storeMailbox'])->name('mail.mailboxes.store');
+        Route::put('mail/mailboxes/{mailbox}', [MailController::class, 'updateMailbox'])->name('mail.mailboxes.update');
+        Route::delete('mail/mailboxes/{mailbox}', [MailController::class, 'destroyMailbox'])->name('mail.mailboxes.destroy');
+        Route::get('mail/forwarders', [MailController::class, 'forwarders'])->name('mail.forwarders.index');
+        Route::post('mail/forwarders', [MailController::class, 'storeForwarder'])->name('mail.forwarders.store');
+        Route::put('mail/forwarders/{forwarder}', [MailController::class, 'updateForwarder'])->name('mail.forwarders.update');
+        Route::delete('mail/forwarders/{forwarder}', [MailController::class, 'destroyForwarder'])->name('mail.forwarders.destroy');
+        Route::post('mail/queue/flush', [ServerController::class, 'queueFlush'])->name('mail-queue.flush');
+        Route::post('mail/queue/purge', [ServerController::class, 'queuePurge'])->name('mail-queue.purge');
+        Route::delete('mail/queue/{id}', [ServerController::class, 'queueDelete'])->name('mail-queue.destroy');
+
+        // Server
+        Route::post('services/{service}/restart', [ServerController::class, 'restart'])->name('services.restart');
+        Route::post('pm2/{id}/{action}', [ServerController::class, 'pm2'])->whereNumber('id')->whereIn('action', \App\Services\Pm2::ACTIONS)->name('pm2.action');
+        Route::get('activity', [ServerController::class, 'activity'])->name('activity.index');
+        Route::get('admins', [AdminController::class, 'index'])->name('admins.index');
+        Route::post('admins', [AdminController::class, 'store'])->name('admins.store');
+        Route::put('admins/{admin}', [AdminController::class, 'update'])->name('admins.update');
+        Route::delete('admins/{admin}', [AdminController::class, 'destroy'])->name('admins.destroy');
+        Route::put('settings', [SettingController::class, 'update'])->name('settings.update');
+    });
+});

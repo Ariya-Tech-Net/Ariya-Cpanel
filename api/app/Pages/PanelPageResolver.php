@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Pages;
+
+use App\Models\Admin;
+use App\Models\Mail\Forwarder;
+use App\Models\Mail\MailDomain;
+use App\Models\Mail\Mailbox;
+use App\Models\Site;
+use App\Repositories\DnsRepository;
+use App\Repositories\MailRepository;
+use App\Repositories\ServerRepository;
+use App\Repositories\SiteRepository;
+use App\Schemas\Admin\ActivityTable;
+use App\Schemas\Admin\AdminTable;
+use App\Schemas\Certificates\CertificateForm;
+use App\Schemas\Certificates\CertificateTable;
+use App\Schemas\Dns\RecordTable;
+use App\Schemas\Dns\ZoneTable;
+use App\Schemas\Mail\ForwarderTable;
+use App\Schemas\Mail\MailboxTable;
+use App\Schemas\Mail\MailDomainForm;
+use App\Schemas\Mail\MailDomainTable;
+use App\Schemas\Sites\SiteTable;
+use App\Services\Cloudflare;
+use App\Services\HelperException;
+use AriyaTech\DynamicUI\Contracts\PageResolver;
+use AriyaTech\DynamicUI\enums\LucideIcons;
+use AriyaTech\DynamicUI\Models\Page\DynamicPage;
+use AriyaTech\DynamicUI\Schemas\ResourceTable;
+use AriyaTech\DynamicUI\Support\ConfigPageResolver;
+use Illuminate\Http\Request;
+
+/**
+ * "What is this URL?" for every panel screen except the home tiles and login
+ * (NUXT_INTEGRATION.md §10). Adding a screen is a line here — no frontend change.
+ *
+ * Patterns match in order, first hit wins; `{x}` is one path segment. Concrete
+ * paths sit above placeholder ones so `sites/create` never reaches `sites/{id}`.
+ */
+class PanelPageResolver implements PageResolver
+{
+    public const LAYOUT = 'panel';
+
+    private function patterns(): array
+    {
+        return [
+            // ---- Domains ----------------------------------------------------
+            'sites' => fn () => $this->table(new SiteTable, 'Sites', LucideIcons::Globe, 'Websites hosted by this panel'),
+            'sites/create' => fn () => $this->page(DynamicPage::form(app(SiteRepository::class)->form())),
+            'sites/{id}/edit' => fn ($id) => ($s = Site::find($id)) ? $this->page(DynamicPage::form(app(SiteRepository::class)->form($s))) : null,
+            'sites/{id}/show' => fn ($id) => ($s = Site::find($id)) ? $this->page(DynamicPage::show(app(SiteRepository::class)->show($s))) : null,
+            'server-sites' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->serverSitesPage())),
+
+            // ---- SSL --------------------------------------------------------
+            'certificates' => fn () => $this->table(new CertificateTable, 'SSL certificates', LucideIcons::Lock, "Let's Encrypt certificates on this server"),
+            'certificates/create' => fn () => $this->page(DynamicPage::form((new CertificateForm)->build())),
+
+            // ---- DNS (Cloudflare) -------------------------------------------
+            'dns' => fn () => $this->cloudflare(fn () => $this->table(new ZoneTable, 'DNS zones', LucideIcons::Network, 'Domains on your Cloudflare account')),
+            'dns/{zone}/create' => fn ($zone) => $this->cloudflare(fn () => ($z = app(Cloudflare::class)->zone($zone))
+                ? $this->page(DynamicPage::form(app(DnsRepository::class)->form($z))) : null),
+            'dns/{zone}/{record}/edit' => fn ($zone, $record) => $this->cloudflare(function () use ($zone, $record) {
+                $z = app(Cloudflare::class)->zone($zone);
+
+                return $z ? $this->page(DynamicPage::form(app(DnsRepository::class)->form($z, app(Cloudflare::class)->record($zone, $record)))) : null;
+            }),
+            'dns/{zone}' => fn ($zone) => $this->cloudflare(fn () => ($z = app(Cloudflare::class)->zone($zone))
+                ? $this->table(new RecordTable($zone), 'DNS — ' . $z['name'], LucideIcons::Network, 'Records served by Cloudflare') : null),
+
+            // ---- Email -------------------------------------------------------
+            'mail/domains' => fn () => $this->table(new MailDomainTable, 'Email domains', LucideIcons::Mail, 'Domains that receive mail on this server'),
+            'mail/domains/create' => fn () => $this->page(DynamicPage::form((new MailDomainForm)->build())),
+            'mail/domains/{id}/show' => fn ($id) => ($d = MailDomain::find($id)) ? $this->page(DynamicPage::show(app(MailRepository::class)->showDomain($d))) : null,
+            'mail/accounts' => fn () => $this->table(new MailboxTable, 'Email accounts', LucideIcons::Inbox),
+            'mail/accounts/create' => fn (Request $r) => $this->page(DynamicPage::form(app(MailRepository::class)->mailboxForm(null, $r->integer('domain') ?: null))),
+            'mail/accounts/{id}/edit' => fn ($id) => ($m = Mailbox::find($id)) ? $this->page(DynamicPage::form(app(MailRepository::class)->mailboxForm($m))) : null,
+            'mail/forwarders' => fn () => $this->table(new ForwarderTable, 'Forwarders', LucideIcons::Forward),
+            'mail/forwarders/create' => fn (Request $r) => $this->page(DynamicPage::form(app(MailRepository::class)->forwarderForm(null, $r->integer('domain') ?: null))),
+            'mail/forwarders/{id}/edit' => fn ($id) => ($f = Forwarder::find($id)) ? $this->page(DynamicPage::form(app(MailRepository::class)->forwarderForm($f))) : null,
+            'mail/queue' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->queuePage())),
+
+            // ---- Server ------------------------------------------------------
+            'services' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->servicesPage())),
+            'services/pm2/{id}/logs' => fn ($id) => ctype_digit($id) && ($p = app(ServerRepository::class)->pm2LogsPage((int) $id))
+                ? $this->page(DynamicPage::show($p)) : null,
+            'activity' => fn () => $this->table(new ActivityTable, 'Activity log', LucideIcons::History, 'Every change made through the panel'),
+            'admins' => fn () => $this->table(new AdminTable, 'Admins', LucideIcons::Users),
+            'admins/create' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm())),
+            'admins/{id}/edit' => fn ($id) => ($a = Admin::find($id)) ? $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm($a))) : null,
+            'settings' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->settingsForm())),
+        ];
+    }
+
+    public function resolve(string $path, Request $request): ?DynamicPage
+    {
+        $needle = trim($path, '/');
+
+        foreach ($this->patterns() as $pattern => $handler) {
+            $regex = preg_replace('#\\\{([a-zA-Z_]+)\\\}#', '(?P<$1>[^/]+)', preg_quote($pattern, '#'));
+            if (! preg_match('#^' . $regex . '$#', $needle, $m)) {
+                continue;
+            }
+            $params = array_values(array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY));
+            $page = $handler(...[...$params, $request]);
+            if ($page instanceof DynamicPage) {
+                return $page;
+            }
+        }
+
+        // The package's own screens (ui-settings → platform settings & encryption).
+        return app(ConfigPageResolver::class)->resolve($path, $request)?->layout(self::LAYOUT);
+    }
+
+    private function table(ResourceTable $table, string $title, LucideIcons $icon, ?string $description = null): DynamicPage
+    {
+        return $this->page($table->page())->title($title)->icon($icon)->description($description);
+    }
+
+    private function page(DynamicPage $page): DynamicPage
+    {
+        return $page->layout(self::LAYOUT);
+    }
+
+    /** Cloudflare screens explain how to connect instead of failing. */
+    private function cloudflare(\Closure $build): ?DynamicPage
+    {
+        if (! app(Cloudflare::class)->configured()) {
+            return $this->page(DynamicPage::html(
+                '<h2>Cloudflare is not connected</h2>'
+                . '<p>The domains on this server use Cloudflare for DNS. To manage their records here, '
+                . 'create an API token with <b>Zone → Read</b> and <b>DNS → Edit</b> permissions at '
+                . '<a href="https://dash.cloudflare.com/profile/api-tokens">dash.cloudflare.com/profile/api-tokens</a>, '
+                . 'then paste it on the <a href="/settings">Settings</a> screen.</p>'
+            )->title('DNS zones')->icon(LucideIcons::Network));
+        }
+
+        try {
+            return $build();
+        } catch (HelperException $e) {
+            return $this->page(DynamicPage::html('<h2>Cloudflare error</h2><p>' . e($e->getMessage()) . '</p>')
+                ->title('DNS')->icon(LucideIcons::Network));
+        }
+    }
+}
