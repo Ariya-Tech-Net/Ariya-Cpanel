@@ -50,7 +50,7 @@ CONF = {
     "letsencrypt_live": "/etc/letsencrypt/live",
     "postfix_sni_map": "/etc/postfix/vmail_ssl.map",
     "dovecot_conf": "/etc/dovecot/dovecot.conf",
-    "projects_root": "/var/www/sites",
+    "projects_root": "/var/www/sites,/var/www",
     "backup_root": "/var/backups/ariya-panel",
 }
 
@@ -68,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 9
+HELPER_VERSION = 10
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1423,8 +1423,13 @@ def cmd_db_create(_args):
     out({"ok": True, "database": name, "user": user})
 
 
+# Folders under a projects root that are not projects.
+NOT_PROJECTS = {"html", "letsencrypt", "phpmyadmin", "roundcube", "roundcubemail", "cgi-bin", "hosted", "sites", "backups", "lost+found"}
+
+
 def project_roots():
-    return [r for r in dict.fromkeys([CONF["projects_root"], CONF["sites_root"]]) if r and os.path.isdir(r)]
+    roots = [r.strip() for r in CONF["projects_root"].split(",")] + [CONF["sites_root"]]
+    return [r for r in dict.fromkeys(os.path.realpath(r) for r in roots if r) if os.path.isdir(r)]
 
 
 def read_env(path):
@@ -1447,9 +1452,12 @@ def backup_targets():
     targets = {}
     for root in project_roots():
         hosted = os.path.realpath(root) == os.path.realpath(CONF["sites_root"])
+        all_roots = set(project_roots())
         for entry in sorted(os.listdir(root)):
             pdir = os.path.join(root, entry)
             if not os.path.isdir(pdir) or os.path.islink(pdir) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", entry):
+                continue
+            if entry in NOT_PROJECTS or os.path.realpath(pdir) in all_roots or entry in targets:
                 continue
             if os.path.isfile(os.path.join(pdir, "server", "cpanel-helper")):
                 continue  # the panel itself: its data lives in its own database, backed up below if MySQL
