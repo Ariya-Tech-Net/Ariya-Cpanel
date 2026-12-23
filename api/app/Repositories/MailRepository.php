@@ -73,6 +73,47 @@ class MailRepository
         return $page;
     }
 
+    /**
+     * Email domains as a page (not a bare table) so it can carry a Refresh button:
+     * the DNS columns are cached a minute, and Refresh re-checks them now.
+     */
+    public function domainsPage(): DynamicShow
+    {
+        $cloudflare = $this->cloudflare->configured();
+        $rows = MailDomain::query()->withCount(['mailboxes', 'forwarders'])->orderBy('name')->get()
+            ->map(fn ($d) => MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare))->all();
+        $colors = ['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red];
+
+        return DynamicShow::make('Email domains', 'Domains that receive mail on this server. MX, SPF, DKIM and DMARC are checked live; '
+            . 'Refresh checks them again now (after a DNS change).', LucideIcons::Mail)
+            ->actions([
+                ShowAction::link('Add email domain', '/mail/domains/create', LucideIcons::Plus, null, TailwindClasses::TextSuccess),
+                ShowAction::link('Refresh', route('admin.mail.domains.refresh'), LucideIcons::RefreshCw, FormMethods::Post),
+            ])
+            ->section(TableSection::make('Domains', LucideIcons::Mail, 'No email domains yet — click Add email domain.')
+                ->columns([
+                    ShowColumn::actions('name', 'Domain'),
+                    ShowColumn::make('mailboxes_count', 'Accounts'),
+                    ShowColumn::make('forwarders_count', 'Forwarders'),
+                    ShowColumn::badge('dns_mx', 'MX', $colors),
+                    ShowColumn::badge('dns_spf', 'SPF', $colors),
+                    ShowColumn::badge('dns_dkim', 'DKIM', $colors),
+                    ShowColumn::badge('dns_dmarc', 'DMARC', $colors),
+                    ShowColumn::actions(),
+                ])
+                ->rows($rows)
+                ->sortableColumns([]));
+    }
+
+    /** Drop the cached DNS answers of every email domain, so the next load checks them live. */
+    public function refreshDns(): int
+    {
+        $names = MailDomain::query()->pluck('name');
+        $names->each(fn ($name) => $this->dns->forget($name));
+
+        return $names->count();
+    }
+
     /** @return array{domain: MailDomain, report: array<int, string>} */
     public function storeDomain(array $data): array
     {

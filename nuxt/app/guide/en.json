@@ -183,7 +183,8 @@
       ],
       "tips": [
         "Publish DNS needs Cloudflare. Without a token the row shows Connect Cloudflare, which opens Panel settings.",
-        "A Wrong SPF usually means an older SPF record without this server's IP. Publishing replaces it."
+        "A Wrong SPF usually means an older SPF record without this server's IP. Publishing replaces it.",
+        "The checks are kept for a minute. After changing a record, click Refresh at the top of the page to check every domain again now."
       ]
     },
     {

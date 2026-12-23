@@ -22,7 +22,6 @@ use App\Schemas\Dns\ZoneTable;
 use App\Schemas\Mail\ForwarderTable;
 use App\Schemas\Mail\MailboxTable;
 use App\Schemas\Mail\MailDomainForm;
-use App\Schemas\Mail\MailDomainTable;
 use App\Schemas\Sites\SiteTable;
 use App\Services\Cloudflare;
 use App\Services\HelperException;
@@ -75,7 +74,7 @@ class PanelPageResolver implements PageResolver
                 ? $this->table(new RecordTable($zone), 'DNS — ' . $z['name'], LucideIcons::Network, 'Records served by Cloudflare') : null),
 
             // ---- Email -------------------------------------------------------
-            'mail/domains' => fn () => $this->table(new MailDomainTable, 'Email domains', LucideIcons::Mail, 'Domains that receive mail on this server'),
+            'mail/domains' => fn () => $this->page(DynamicPage::show(app(MailRepository::class)->domainsPage())),
             'mail/domains/create' => fn () => $this->page(DynamicPage::form((new MailDomainForm)->build())),
             'mail/domains/{id}/show' => fn ($id) => ($d = MailDomain::find($id)) ? $this->page(DynamicPage::show(app(MailRepository::class)->showDomain($d))) : null,
             'mail/accounts' => fn () => $this->table(new MailboxTable, 'Email accounts', LucideIcons::Inbox),

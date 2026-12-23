@@ -25,6 +25,13 @@ class MailController extends Controller
         return response()->json(['domains' => $this->mail->domains($request)]);
     }
 
+    public function refresh(): JsonResponse
+    {
+        $count = $this->mail->refreshDns();
+
+        return response()->json(['message' => "DNS checked again for {$count} domain(s).", 'redirect_to' => '/mail/domains']);
+    }
+
     public function storeDomain(Request $request): JsonResponse
     {
         $request->merge(['name' => strtolower(trim((string) $request->input('name'), " ./"))]);

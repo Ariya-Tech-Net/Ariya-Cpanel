@@ -69,6 +69,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Email
         Route::get('mail/domains', [MailController::class, 'domains'])->name('mail.domains.index');
         Route::post('mail/domains', [MailController::class, 'storeDomain'])->name('mail.domains.store');
+        Route::post('mail/domains/refresh', [MailController::class, 'refresh'])->name('mail.domains.refresh');
         Route::delete('mail/domains/{domain}', [MailController::class, 'destroyDomain'])->name('mail.domains.destroy');
         Route::post('mail/domains/{domain}/dkim', [MailController::class, 'dkim'])->name('mail.domains.dkim');
         Route::post('mail/domains/{domain}/dns', [MailController::class, 'dns'])->name('mail.domains.dns');
