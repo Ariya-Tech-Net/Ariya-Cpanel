@@ -68,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 8
+HELPER_VERSION = 9
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1463,6 +1463,7 @@ def backup_targets():
                     if env.get("DB_CONNECTION", "mysql") in ("mysql", "mariadb") and DB_NAME_RE.match(env.get("DB_DATABASE", "")) \
                             and env.get("DB_HOST", "127.0.0.1") in ("127.0.0.1", "localhost", "") and env["DB_DATABASE"] not in t["databases"]:
                         t["databases"].append(env["DB_DATABASE"])
+                        t.setdefault("_logins", {})[env["DB_DATABASE"]] = (env.get("DB_USERNAME", ""), env.get("DB_PASSWORD", ""), env.get("DB_PORT", "3306"))
                 uploads = os.path.join(part, "storage", "app", "public")
                 if os.path.isdir(uploads) and not os.path.islink(uploads):
                     t["files"].append(os.path.relpath(uploads, pdir))
@@ -1470,6 +1471,28 @@ def backup_targets():
                 t["files"].append("public_html")
             if not t["databases"] and not t["files"]:
                 del targets[entry]
+    return targets
+
+
+def db_login(t, db, tool):
+    """[tool, --defaults-extra-file=...] with the project's own .env login (a temp 0600 file,
+    removed by the caller), or root's login when the project's does not work."""
+    user, password, port = (t.get("_logins") or {}).get(db, ("", "", "3306"))
+    if user and re.fullmatch(r"[A-Za-z0-9_.@-]{1,80}", user) and re.fullmatch(r"\d{1,5}", str(port or "3306")):
+        fd, path = tempfile.mkstemp(prefix=".cpanel-my-", suffix=".cnf")
+        with os.fdopen(fd, "w") as fh:
+            esc = password.replace("\\", "\\\\").replace('"', '\\"')
+            fh.write(f'[client]\nuser="{user}"\npassword="{esc}"\nhost=127.0.0.1\nport={port}\n')
+        code, _ = run(["mysql", f"--defaults-file={path}", "-N", "-e", "SELECT 1", db], timeout=15)
+        if code == 0:
+            return [tool, f"--defaults-file={path}"], path
+        os.remove(path)
+    return mysql_base(tool), None
+
+
+def public_targets(targets):
+    for t in targets.values():
+        t.pop("_logins", None)
     return targets
 
 
@@ -1491,7 +1514,7 @@ def cmd_backup_scan(_args):
         if existing is not None:
             t["missing_databases"] = [d for d in t["databases"] if d not in existing]
             t["databases"] = [d for d in t["databases"] if d in existing]
-    out({"ok": True, "root": CONF["backup_root"], "targets": list(targets.values())})
+    out({"ok": True, "root": CONF["backup_root"], "targets": list(public_targets(targets).values())})
 
 
 def cmd_backup_run(args):
@@ -1513,14 +1536,25 @@ def cmd_backup_run(args):
     for db in t["databases"]:
         path = os.path.join(dest, f"{t['name']}.db.{db}.sql.gz")
         tmp = path + ".part"
-        dump = subprocess.Popen(mysql_base("mysqldump") + ["--single-transaction", "--quick", "--routines", "--triggers",
-                                "--default-character-set=utf8mb4", "--databases", db], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        with open(tmp, "wb") as fh:
-            gz = subprocess.Popen(["gzip", "-6"], stdin=dump.stdout, stdout=fh)
-            dump.stdout.close()
-            gz.wait(timeout=7200)
-            err = dump.stderr.read().decode(errors="replace")
-            dump.wait(timeout=60)
+        try:
+            base, cnf = db_login(t, db, "mysqldump")
+        except Refused as e:
+            errors.append(f"{db}: {e}")
+            continue
+        try:
+            # No --databases: the dump restores into the database by name, with the project's
+            # own login (which may not be allowed to CREATE DATABASE).
+            dump = subprocess.Popen(base + ["--single-transaction", "--quick", "--triggers", "--no-tablespaces",
+                                    "--default-character-set=utf8mb4", db], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            with open(tmp, "wb") as fh:
+                gz = subprocess.Popen(["gzip", "-6"], stdin=dump.stdout, stdout=fh)
+                dump.stdout.close()
+                gz.wait(timeout=7200)
+                err = dump.stderr.read().decode(errors="replace")
+                dump.wait(timeout=60)
+        finally:
+            if cnf:
+                os.remove(cnf)
         if dump.returncode != 0 or gz.returncode != 0:
             os.remove(tmp)
             errors.append(f"{db}: " + (err.strip()[-500:] or "mysqldump failed"))
@@ -1596,9 +1630,15 @@ def cmd_backup_restore(args):
         db = db_name(m.group(2))
         if db in SYSTEM_DBS:
             raise Refused("system databases are not restored here")
-        gz = subprocess.Popen(["gunzip", "-c", path], stdout=subprocess.PIPE)
-        p = subprocess.run(mysql_base() + ["--default-character-set=utf8mb4"], stdin=gz.stdout, capture_output=True, text=True, timeout=7200)
-        gz.wait(timeout=60)
+        t = backup_targets().get(m.group(1), {})
+        base, cnf = db_login(t, db, "mysql")
+        try:
+            gz = subprocess.Popen(["gunzip", "-c", path], stdout=subprocess.PIPE)
+            p = subprocess.run(base + ["--default-character-set=utf8mb4", db], stdin=gz.stdout, capture_output=True, text=True, timeout=7200)
+            gz.wait(timeout=60)
+        finally:
+            if cnf:
+                os.remove(cnf)
         if p.returncode != 0 or gz.returncode != 0:
             raise Refused("restore failed: " + (p.stderr or "").strip()[-1500:])
         out({"ok": True, "restored": "database", "database": db})

@@ -39,15 +39,24 @@ fi
 # Find a working admin login: Debian maintenance account, root's own login,
 # then ask for the MySQL root password.
 MYSQL_CMD=""
-for c in "mysql --defaults-file=/etc/mysql/debian.cnf" "mysql --no-defaults -u root" "mysql"; do
+# Already set up (a re-run, e.g. to install a new helper): the panel's own login works,
+# so MySQL root is not needed. Its password may not be known on every server.
+if MYSQL_PWD="$DB_PASSWORD" mysql --no-defaults -h 127.0.0.1 -u cpanel cpanel -e 'SELECT 1' >/dev/null 2>&1; then
+  MYSQL_CMD=skip
+fi
+[ -n "$MYSQL_CMD" ] || for c in "mysql --defaults-file=/etc/mysql/debian.cnf" "mysql --no-defaults -u root" "mysql"; do
   if $c -e 'SELECT 1' >/dev/null 2>&1; then MYSQL_CMD="$c"; break; fi
 done
 if [ -z "$MYSQL_CMD" ]; then
+  [ -t 0 ] || { echo "✘ cannot log in to MySQL as root (run this script in a terminal to type its password)"; exit 1; }
   read -rsp "MySQL root password: " MYSQL_ROOT_PW; echo
   export MYSQL_PWD="$MYSQL_ROOT_PW"
   mysql --no-defaults -u root -e 'SELECT 1' >/dev/null || { echo "✘ cannot log in to MySQL as root"; exit 1; }
   MYSQL_CMD="mysql --no-defaults -u root"
 fi
+if [ "$MYSQL_CMD" = skip ]; then
+  echo "✔ database cpanel (already set up)"
+else
 $MYSQL_CMD <<SQL
 CREATE DATABASE IF NOT EXISTS cpanel CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'cpanel'@'localhost' IDENTIFIED BY '${DB_PASSWORD}';
@@ -57,6 +66,7 @@ FLUSH PRIVILEGES;
 SQL
 unset MYSQL_PWD
 echo "✔ database cpanel"
+fi
 
 # ---- 2. helper + sudoers -------------------------------------------------------
 install -o root -g root -m 0755 "$HERE/cpanel-helper" /usr/local/sbin/cpanel-helper

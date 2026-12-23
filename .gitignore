@@ -16,3 +16,6 @@ __pycache__/
 .idea/
 .vscode/
 .DS_Store
+
+# Private working notes, logs and backups from Claude sessions — never committed
+/.notes/
