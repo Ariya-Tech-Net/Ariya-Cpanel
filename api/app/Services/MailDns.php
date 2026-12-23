@@ -21,11 +21,14 @@ class MailDns
      */
     public function expected(string $domain): array
     {
-        $mailHost = $this->settings->get('mail_host');
+        // Every mail domain is served by this server under its own name: mail.<domain>
+        // is an A record to the server, and the MX and autoconfig point at it.
+        $mailHost = self::host($domain);
         $ip = $this->settings->get('server_ip');
         $policy = $this->settings->get('dmarc_policy') ?: 'quarantine';
 
         $records = [
+            ['key' => 'mail', 'type' => 'A', 'name' => $mailHost, 'value' => $ip, 'priority' => null, 'prefix' => null, 'required' => true],
             ['key' => 'mx', 'type' => 'MX', 'name' => $domain, 'value' => $mailHost, 'priority' => 10, 'prefix' => null, 'required' => true],
             ['key' => 'spf', 'type' => 'TXT', 'name' => $domain, 'value' => "v=spf1 a mx ip4:{$ip} ~all", 'priority' => null, 'prefix' => 'v=spf1', 'required' => true],
         ];
@@ -41,12 +44,15 @@ class MailDns
 
         $records[] = ['key' => 'dmarc', 'type' => 'TXT', 'name' => "_dmarc.{$domain}", 'value' => "v=DMARC1; p={$policy}; rua=mailto:postmaster@{$domain}", 'priority' => null, 'prefix' => 'v=DMARC1', 'required' => true];
 
-        if (strtolower($mailHost) !== strtolower("mail.{$domain}")) {
-            $records[] = ['key' => 'mail', 'type' => 'CNAME', 'name' => "mail.{$domain}", 'value' => $mailHost, 'priority' => null, 'prefix' => null, 'required' => false];
-        }
         $records[] = ['key' => 'autoconfig', 'type' => 'CNAME', 'name' => "autoconfig.{$domain}", 'value' => $mailHost, 'priority' => null, 'prefix' => null, 'required' => false];
 
         return $records;
+    }
+
+    /** The domain's own mail server name: mail.<domain>. */
+    public static function host(string $domain): string
+    {
+        return 'mail.' . strtolower($domain);
     }
 
     /** Whether the live DNS answer already carries what {@see expected()} asks for. */
@@ -124,6 +130,13 @@ class MailDns
             // These CNAMEs are optional conveniences (mail., autoconfig.): a host the owner
             // already pointed somewhere is theirs, never replaced, and must not fail the
             // publish of the records mail actually depends on.
+            if ($r['key'] === 'mail') {
+                // mail.<domain> must reach this server only: replace a wrong A, and drop
+                // a CNAME or AAAA on the name (they would send clients elsewhere).
+                $zoneRecords ??= $this->cloudflare->records($zone['id']);
+                $report[] = $this->pointMailHost($zone['id'], $zoneRecords, $r);
+                continue;
+            }
             if ($r['type'] === 'CNAME') {
                 $zoneRecords ??= $this->cloudflare->records($zone['id']);
                 $taken = collect($zoneRecords)->first(fn ($z) => in_array($z['type'], ['A', 'AAAA'], true)
@@ -154,7 +167,37 @@ class MailDns
         return $report;
     }
 
-    public const SUMMARY_KEYS = ['mx', 'spf', 'dkim', 'dmarc'];
+    private function pointMailHost(string $zoneId, array $zoneRecords, array $r): string
+    {
+        $same = collect($zoneRecords)->filter(fn ($z) => strtolower($z['name']) === strtolower($r['name']));
+        $done = [];
+        foreach ($same->whereIn('type', ['CNAME', 'AAAA']) as $z) {
+            $this->cloudflare->deleteRecord($zoneId, $z['id']);
+            $done[] = "removed {$z['type']} → {$z['content']}";
+        }
+        $a = $same->where('type', 'A')->values();
+        $keep = $a->firstWhere('content', $r['value']) ?? $a->first();
+        foreach ($a as $z) {
+            if ($z['id'] !== $keep['id']) {
+                $this->cloudflare->deleteRecord($zoneId, $z['id']);
+                $done[] = "removed A → {$z['content']}";
+            }
+        }
+        $payload = ['type' => 'A', 'name' => $r['name'], 'content' => $r['value'], 'ttl' => 1, 'proxied' => false];
+        if (! $keep) {
+            $this->cloudflare->createRecord($zoneId, $payload);
+            $done[] = 'created';
+        } elseif ($keep['content'] !== $r['value'] || ($keep['proxied'] ?? false)) {
+            $this->cloudflare->updateRecord($zoneId, $keep['id'], $payload);
+            $done[] = "updated (was {$keep['content']}" . (($keep['proxied'] ?? false) ? ', proxied' : '') . ')';
+        } else {
+            $done[] = 'already right';
+        }
+
+        return "{$r['name']} A → {$r['value']}: " . implode(', ', $done);
+    }
+
+    public const SUMMARY_KEYS = ['mail', 'mx', 'spf', 'dkim', 'dmarc'];
 
     /**
      * The four records mail delivery depends on, checked live: ok | different |
@@ -170,7 +213,7 @@ class MailDns
             $n = crc32($domain) % 3;
 
             return [
-                'mx' => 'ok', 'spf' => $n === 2 ? 'different' : 'ok',
+                'mail' => $n === 1 ? 'different' : 'ok', 'mx' => 'ok', 'spf' => $n === 2 ? 'different' : 'ok',
                 'dkim' => \Illuminate\Support\Facades\Cache::has("fake.dkim.{$domain}") ? 'ok' : ($n === 0 ? 'ok' : 'missing key'),
                 'dmarc' => $n === 1 ? 'missing' : 'ok',
             ];

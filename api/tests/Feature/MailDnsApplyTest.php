@@ -18,7 +18,7 @@ use Tests\TestCase;
  */
 class MailDnsApplyTest extends TestCase
 {
-    public function test_an_existing_a_record_is_kept_and_the_publish_still_succeeds(): void
+    public function test_mail_host_is_moved_here_and_the_publish_still_succeeds(): void
     {
         config(['cache.default' => 'array']);
         Cache::flush();
@@ -39,10 +39,16 @@ class MailDnsApplyTest extends TestCase
             }
             if ($request->method() === 'GET') {
                 return Http::response(['success' => true, 'result' => [
-                    ['id' => 'r1', 'type' => 'A', 'name' => 'mail.example.org', 'content' => '198.51.100.7'],
+                    ['id' => 'r1', 'type' => 'A', 'name' => 'mail.example.org', 'content' => '198.51.100.7', 'proxied' => false],
+                    ['id' => 'r2', 'type' => 'AAAA', 'name' => 'mail.example.org', 'content' => '2001:db8::7'],
                 ], 'result_info' => ['total_pages' => 1]]);
             }
-            $created[] = $request['type'] . ' ' . $request['name'];
+            if ($request->method() === 'DELETE') {
+                $created[] = 'DELETE ' . basename(parse_url($request->url(), PHP_URL_PATH));
+
+                return Http::response(['success' => true, 'result' => ['id' => 'x']]);
+            }
+            $created[] = $request->method() . ' ' . $request['type'] . ' ' . $request['name'] . ($request['type'] === 'A' ? ' ' . $request['content'] : '');
             if ($request['name'] === 'autoconfig.example.org') {
                 return Http::response(['success' => false, 'errors' => [['code' => 81053, 'message' => 'An A, AAAA, or CNAME record with that host already exists.']]], 400);
             }
@@ -53,10 +59,11 @@ class MailDnsApplyTest extends TestCase
         $dns = new MailDns($settings, $helper, new Cloudflare($settings));
         $report = $dns->apply('example.org');
 
-        // MX, SPF, DKIM, DMARC written; mail. kept as the owner's A record (never sent);
-        // autoconfig. refused by Cloudflare is reported, not fatal.
-        $this->assertSame(['MX example.org', 'TXT example.org', 'TXT default._domainkey.example.org', 'TXT _dmarc.example.org', 'CNAME autoconfig.example.org'], $created);
-        $this->assertContains('mail.example.org CNAME: skipped (kept the existing A record)', $report);
+        // mail.<domain> is moved to this server (its AAAA elsewhere removed), the MX points
+        // at it; autoconfig. refused by Cloudflare is reported, not fatal.
+        $this->assertSame(['DELETE r2', 'PUT A mail.example.org 203.0.113.5', 'POST MX example.org', 'POST TXT example.org',
+            'POST TXT default._domainkey.example.org', 'POST TXT _dmarc.example.org', 'POST CNAME autoconfig.example.org'], $created);
+        $this->assertSame('mail.example.org A → 203.0.113.5: removed AAAA → 2001:db8::7, updated (was 198.51.100.7)', $report[0]);
         $this->assertStringStartsWith('autoconfig.example.org CNAME: skipped (Cloudflare:', collect($report)->last());
     }
 

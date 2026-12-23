@@ -48,6 +48,8 @@ CONF = {
     "dkim_trustedhosts": "/etc/opendkim/TrustedHosts",
     "mail_root": "/var/mail/vhosts",
     "letsencrypt_live": "/etc/letsencrypt/live",
+    "postfix_sni_map": "/etc/postfix/vmail_ssl.map",
+    "dovecot_conf": "/etc/dovecot/dovecot.conf",
 }
 
 try:
@@ -64,7 +66,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 4
+HELPER_VERSION = 5
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1094,6 +1096,123 @@ def cmd_site_git(_args):
          "output": "\n".join(log)})
 
 
+# --------------------------------------------------------------------------
+# mail.<domain>: every mail domain is served under its own name
+# --------------------------------------------------------------------------
+DOVECOT_BEGIN = "# BEGIN ariya-cpanel mail hosts (managed: one local_name per mail.<domain>)"
+DOVECOT_END = "# END ariya-cpanel mail hosts"
+
+
+def restore(path, backup):
+    shutil.copy2(backup, path)
+
+
+def cmd_mail_host(_args):
+    """Make mail.<domain> a working name for IMAP/POP3/SMTP on this server: a Let's
+    Encrypt certificate for it, and Postfix and Dovecot presenting it (SNI). Each
+    config is backed up and checked before the reload; a failed check puts it back."""
+    data = read_stdin_json()
+    host = domain("mail." + domain(data.get("domain")))
+    steps = []
+
+    # 1. Port 80 must answer the certificate check for the name. A site that already
+    #    serves it is used as is; otherwise a tiny managed vhost does only that.
+    enabled = CONF["nginx_enabled"]
+    served = False
+    for path in glob.glob(os.path.join(enabled, "*")):
+        try:
+            text = re.sub(r"#.*", "", open(os.path.realpath(path), errors="replace").read())
+        except OSError:
+            continue
+        if re.search(r"server_name[^;]*\s" + re.escape(host) + r"[\s;]", text):
+            served = True
+            break
+    if not served:
+        vhost_path = os.path.join(enabled, f"cpanel-mailhost-{host}.conf")
+        write_atomic(vhost_path, f"""{MANAGED_MARK}
+# Answers Let's Encrypt for {host} (the mail server's name); nothing else is served.
+server {{
+    listen 80;
+    listen [::]:80;
+    server_name {host};
+    location ^~ /.well-known/acme-challenge/ {{
+        root {CONF['acme_root']};
+    }}
+    location / {{
+        return 404;
+    }}
+}}
+""")
+        ok, output = nginx_test()
+        if not ok:
+            os.remove(vhost_path)
+            raise Refused("nginx rejected the certificate vhost:\n" + output[-2000:])
+        nginx_reload()
+        steps.append(f"nginx answers certificate checks for {host}")
+
+    # 2. The certificate. A live folder certbot does not manage (copied in by hand)
+    #    is left alone and a panel-named certificate is issued beside it.
+    name = host
+    if os.path.isdir(os.path.join(CONF["letsencrypt_live"], host)) and not os.path.isfile(f"/etc/letsencrypt/renewal/{host}.conf"):
+        name = host + "-panel"
+    mail = data.get("email") or CONF["certbot_email"]
+    email(mail)
+    code, output = run(["certbot", "certonly", "--webroot", "-w", CONF["acme_root"], "--non-interactive", "--agree-tos",
+                        "-m", mail, "--cert-name", name, "-d", host, "--keep-until-expiring"], timeout=240)
+    if code != 0:
+        raise Refused(f"certbot could not issue {host} (does it point at this server yet?):\n" + output[-3000:])
+    live = os.path.join(CONF["letsencrypt_live"], name)
+    key, chain = f"{live}/privkey.pem", f"{live}/fullchain.pem"
+    steps.append(f"certificate {name}")
+
+    stamp = time.strftime("%Y%m%d%H%M%S")
+
+    # 3. Postfix: the SNI map names the certificate per host.
+    sni = CONF["postfix_sni_map"]
+    if os.path.isfile(sni):
+        backup = f"{sni}.bak.{stamp}"
+        shutil.copy2(sni, backup)
+        lines = [l for l in open(sni).read().splitlines() if l.split()[:1] != [host]]
+        lines.append(f"{host} {key} {chain}")
+        write_atomic(sni, "\n".join(lines) + "\n")
+        code, output = run(["postmap", "-F", f"hash:{sni}"], timeout=60)
+        if code != 0:
+            restore(sni, backup)
+            run(["postmap", "-F", f"hash:{sni}"], timeout=60)
+            raise Refused("postmap failed, the map was put back:\n" + output[-2000:])
+        steps.append("postfix presents it")
+    else:
+        steps.append(f"postfix: no SNI map at {sni}, skipped")
+
+    # 4. Dovecot: a local_name block per host inside one managed block.
+    conf = CONF["dovecot_conf"]
+    text = open(conf).read()
+    backup = f"{conf}.bak.{stamp}"
+    shutil.copy2(conf, backup)
+    block_re = re.compile(re.escape(DOVECOT_BEGIN) + r".*?" + re.escape(DOVECOT_END) + r"\n?", re.S)
+    found = block_re.search(text)
+    managed = found.group(0) if found else ""
+    text = block_re.sub("", text)
+    # A hand-written block for the same name would clash: the managed one replaces it.
+    text = re.sub(r"\n?local_name\s+" + re.escape(host) + r"\s*\{[^}]*\}\n?", "\n", text)
+    hosts = dict(re.findall(r"local_name\s+(\S+)\s*\{([^}]*)\}", managed))
+    hosts[host] = f"\n    ssl_cert = <{chain}\n    ssl_key = <{key}\n"
+    body = "".join(f"local_name {h} {{{v}}}\n" for h, v in sorted(hosts.items()))
+    text = text.rstrip("\n") + f"\n\n{DOVECOT_BEGIN}\n{body}{DOVECOT_END}\n"
+    write_atomic(conf, text, mode=os.stat(backup).st_mode & 0o777)
+    code, output = run(["doveconf", "-n"], timeout=30)
+    if code != 0:
+        restore(conf, backup)
+        raise Refused("dovecot rejected the config, it was put back:\n" + output[-2000:])
+    steps.append("dovecot presents it")
+
+    for svc in ("postfix", "dovecot"):
+        code, output = run(["systemctl", "reload", svc], timeout=60)
+        if code != 0:
+            raise Refused(f"{svc} reload failed:\n" + output[-2000:])
+    out({"ok": True, "host": host, "cert_name": name, "steps": steps})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1109,6 +1228,7 @@ COMMANDS = {
     "dkim-generate": cmd_dkim_generate,
     "dkim-remove": cmd_dkim_remove,
     "mail-usage": cmd_mail_usage,
+    "mail-host": cmd_mail_host,
     "mailbox-purge": cmd_mailbox_purge,
     "mail-queue": cmd_mail_queue,
     "mail-queue-action": cmd_mail_queue_action,

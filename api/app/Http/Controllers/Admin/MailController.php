@@ -70,6 +70,13 @@ class MailController extends Controller
         return response()->json(['message' => $message], str_starts_with($message, 'DNS records were not') ? 422 : 200);
     }
 
+    public function mailHost(MailDomain $domain): JsonResponse
+    {
+        $message = $this->mail->secureMailHost($domain);
+
+        return response()->json(['message' => $message], str_contains($message, 'has no certificate') ? 422 : 200);
+    }
+
     /** Opened in a modal from the domain page (§6.4 action forms). */
     public function mailboxForm(MailDomain $domain): JsonResponse
     {

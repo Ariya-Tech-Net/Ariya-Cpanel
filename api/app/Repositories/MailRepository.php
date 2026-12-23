@@ -84,7 +84,7 @@ class MailRepository
             ->map(fn ($d) => MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare))->all();
         $colors = ['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red];
 
-        return DynamicShow::make('Email domains', 'Domains that receive mail on this server. MX, SPF, DKIM and DMARC are checked live; '
+        return DynamicShow::make('Email domains', 'Domains that receive mail on this server, each as mail.<domain>. Its A record, MX, SPF, DKIM and DMARC are checked live; '
             . 'Refresh checks them again now (after a DNS change).', LucideIcons::Mail)
             ->actions([
                 ShowAction::link('Add email domain', '/mail/domains/create', LucideIcons::Plus, null, TailwindClasses::TextSuccess),
@@ -95,6 +95,7 @@ class MailRepository
                     ShowColumn::actions('name', 'Domain'),
                     ShowColumn::make('mailboxes_count', 'Accounts'),
                     ShowColumn::make('forwarders_count', 'Forwarders'),
+                    ShowColumn::badge('dns_mail', 'mail. A', $colors),
                     ShowColumn::badge('dns_mx', 'MX', $colors),
                     ShowColumn::badge('dns_spf', 'SPF', $colors),
                     ShowColumn::badge('dns_dkim', 'DKIM', $colors),
@@ -174,8 +175,12 @@ class MailRepository
             $lines = $this->dns->apply($domain->name);
             $this->dns->forget($domain->name);
             Activity::log('mail.dns', $domain->name, true, implode("\n", $lines));
+            // With mail.<domain> pointing here, give it its certificate in Postfix/Dovecot.
+            // A brand-new record can take a minute to be seen by Let's Encrypt: say so.
+            sleep(config('panel.helper.mode') === 'fake' ? 0 : 5);
+            $host = $this->secureMailHost($domain);
 
-            return 'Cloudflare: ' . implode('; ', $lines);
+            return 'Cloudflare: ' . implode('; ', $lines) . ' — ' . $host;
         } catch (HelperException $e) {
             Activity::log('mail.dns', $domain->name, false, $e->getMessage());
 
@@ -183,10 +188,31 @@ class MailRepository
         }
     }
 
+    /**
+     * Make mail.<domain> a working mail server name here: a certificate for it, presented
+     * by Postfix and Dovecot. Needs its A record to point at this server first.
+     */
+    public function secureMailHost(MailDomain $domain): string
+    {
+        $host = MailDns::host($domain->name);
+        try {
+            $r = $this->helper->call('mail-host', [], ['domain' => $domain->name], 300);
+            Activity::log('mail.host', $host, true, implode("\n", $r['steps'] ?? []));
+
+            return "{$host} is ready: mail apps can use it for IMAP, POP3 and SMTP.";
+        } catch (HelperException $e) {
+            Activity::log('mail.host', $host, false, $e->getMessage());
+
+            return "{$host} has no certificate yet — " . (str_contains($e->getMessage(), 'certbot')
+                ? 'its A record may still be propagating; click "Secure ' . $host . '" in a minute.'
+                : mb_substr($e->getMessage(), 0, 500));
+        }
+    }
+
     public function showDomain(MailDomain $domain): DynamicShow
     {
         $usage = $this->usage();
-        $mailHost = $this->settings->get('mail_host');
+        $mailHost = MailDns::host($domain->name);
         $colors = ['ok' => BadgeColor::Green, 'different' => BadgeColor::Amber, 'missing' => BadgeColor::Red, 'missing key' => BadgeColor::Red, 'optional' => BadgeColor::Gray];
 
         $rows = [];
@@ -236,6 +262,7 @@ class MailRepository
             ShowField::text('Incoming (POP3)', "{$mailHost} — port 995, SSL/TLS"),
             ShowField::text('Outgoing (SMTP)', "{$mailHost} — port 465 SSL/TLS or 587 STARTTLS"),
             ShowField::text('Username', 'The full email address'),
+            ShowField::text('Server name', "Every email domain has its own: {$mailHost}. \"Secure {$mailHost}\" gives it its certificate (Publish DNS does it too)."),
         ]);
 
         return DynamicShow::make($domain->name, 'Email domain', LucideIcons::Mail)
@@ -245,6 +272,7 @@ class MailRepository
                 $this->cloudflare->configured()
                     ? ShowAction::link('Publish DNS in Cloudflare', route('admin.mail.domains.dns', $domain->id), LucideIcons::Cloud, FormMethods::Post, TailwindClasses::TextSuccess)
                     : null,
+                ShowAction::link("Secure {$mailHost}", route('admin.mail.domains.mail-host', $domain->id), LucideIcons::Lock, FormMethods::Post),
             ]))
             ->section($dnsSection)
             ->section($mailboxes)

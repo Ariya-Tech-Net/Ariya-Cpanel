@@ -46,6 +46,8 @@ class FakeHelper
                 : ['ok' => true, 'exists' => false],
             'dkim-generate' => $this->dkim($args[0] ?? ''),
             'mail-usage' => ['ok' => true, 'usage' => []],
+            'mail-host' => ['ok' => true, 'host' => 'mail.' . ($input['domain'] ?? ''), 'cert_name' => 'mail.' . ($input['domain'] ?? ''),
+                'steps' => ['certificate mail.' . ($input['domain'] ?? ''), 'postfix presents it', 'dovecot presents it']],
             'mail-queue' => ['ok' => true, 'queue' => []],
             'status' => ['ok' => true, 'mail_queue' => 0, 'helper_version' => config('panel.helper.version'), 'services' => array_fill_keys(
                 ['nginx', 'php8.2-fpm', 'mariadb', 'postfix', 'dovecot', 'opendkim', 'redis-server', 'fail2ban', 'pdns'], 'active')],

@@ -73,6 +73,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('mail/domains/{domain}', [MailController::class, 'destroyDomain'])->name('mail.domains.destroy');
         Route::post('mail/domains/{domain}/dkim', [MailController::class, 'dkim'])->name('mail.domains.dkim');
         Route::post('mail/domains/{domain}/dns', [MailController::class, 'dns'])->name('mail.domains.dns');
+        Route::post('mail/domains/{domain}/mail-host', [MailController::class, 'mailHost'])->name('mail.domains.mail-host');
         Route::get('mail/domains/{domain}/mailboxes/form', [MailController::class, 'mailboxForm'])->name('mail.domains.mailbox-form');
         Route::get('mail/domains/{domain}/forwarders/form', [MailController::class, 'forwarderForm'])->name('mail.domains.forwarder-form');
         Route::get('mail/mailboxes', [MailController::class, 'mailboxes'])->name('mail.mailboxes.index');

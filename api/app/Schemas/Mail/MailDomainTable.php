@@ -19,9 +19,9 @@ class MailDomainTable extends ResourceTable
             TableColumn::text('name', 'Domain')->hasAction()->cardTitle(),
             TableColumn::number('mailboxes_count', 'Accounts')->notSearchable(),
             TableColumn::number('forwarders_count', 'Forwarders')->notSearchable(),
-            ...array_map(fn ($key) => TableColumn::text("dns_{$key}", strtoupper($key))->notSortable()->notSearchable()
+            ...array_map(fn ($key) => TableColumn::text("dns_{$key}", $key === 'mail' ? 'mail. A' : strtoupper($key))->notSortable()->notSearchable()
                 ->badgeColors(['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red]),
-                ['mx', 'spf', 'dkim', 'dmarc']),
+                \App\Services\MailDns::SUMMARY_KEYS),
             TableColumn::actions(),
         ];
     }
@@ -66,7 +66,7 @@ class MailDomainTable extends ResourceTable
             ? ($cloudflare
                 ? (new ColumnAction(link: route('admin.mail.domains.dns', $d->id), iconName: LucideIcons::CloudUpload,
                     label: 'Publish DNS', tailwindClasses: TailwindClasses::TextSuccess))->method(FormMethods::Post)
-                    ->tooltip('Publish the correct ' . strtoupper(implode(', ', array_keys($broken))) . ' records to Cloudflare')->toArray()
+                    ->tooltip('Publish the correct ' . str_replace('MAIL', 'mail. A', strtoupper(implode(', ', array_keys($broken)))) . ' records to Cloudflare')->toArray()
                 : (new ColumnAction(link: '/settings', iconName: LucideIcons::Cloud, label: 'Connect Cloudflare',
                     tailwindClasses: TailwindClasses::TextWarning))->tooltip('Add a Cloudflare token in Panel settings to publish records')->toArray())
             : null;
@@ -76,7 +76,7 @@ class MailDomainTable extends ResourceTable
             'name' => [ColumnAction::linkAction(link: "/mail/domains/{$d->id}/show", label: $d->name, iconName: null)],
             'mailboxes_count' => $d->mailboxes_count,
             'forwarders_count' => $d->forwarders_count,
-            ...collect(['mx', 'spf', 'dkim', 'dmarc'])->mapWithKeys(fn ($k) => ["dns_{$k}" => self::DNS_LABELS[$dns[$k] ?? ''] ?? '—'])->all(),
+            ...collect(\App\Services\MailDns::SUMMARY_KEYS)->mapWithKeys(fn ($k) => ["dns_{$k}" => self::DNS_LABELS[$dns[$k] ?? ''] ?? '—'])->all(),
             'actions' => [
                 ...($fix ? [$fix] : []),
                 (new ColumnAction(link: "/mail/domains/{$d->id}/show", iconName: LucideIcons::Eye))->tooltip('Accounts & DNS')->toArray(),

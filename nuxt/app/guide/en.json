@@ -201,7 +201,8 @@
       "tips": [
         "DNS changes can take a few minutes to show as ok.",
         "Rotate DKIM key creates a new key — publish the new record straight away, or mail will fail DKIM until you do.",
-        "Deleting an email domain deletes all its accounts and their stored mail."
+        "Deleting an email domain deletes all its accounts and their stored mail.",
+        "Every email domain is served under its own name, mail.<domain>: its A record points at this server and the MX points at it. Publish DNS in Cloudflare sets both and then gives mail.<domain> its certificate; Secure mail.<domain> does only the certificate (for example after you changed the A record by hand). Mail apps then use mail.<domain> for IMAP, POP3 and SMTP."
       ]
     },
     {
