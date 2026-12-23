@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.2",
         "ariya-tech/dynamic-ui": "^1.31.0",
+        "bacon/bacon-qr-code": "^3.0",
         "laravel/framework": "^11.31",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.9"

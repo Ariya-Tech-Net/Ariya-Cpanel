@@ -91,6 +91,14 @@ onBeforeUnmount(() => timer && clearInterval(timer));
 
 <template>
   <div class="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <!-- Two-factor reminder -->
+    <NuxtLink v-if="home && home.two_factor === false" to="/account/security"
+      class="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+      <ShieldCheck class="h-6 w-6 shrink-0 text-amber-600" />
+      <span><b>Turn on two-factor sign-in.</b> Right now your password alone opens this panel — add an authenticator app or Telegram approval.</span>
+      <span class="ms-auto shrink-0 font-semibold">Set it up →</span>
+    </NuxtLink>
+
     <!-- Find functions -->
     <div class="relative">
       <Search class="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />

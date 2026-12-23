@@ -17,6 +17,26 @@
       ]
     },
     {
+      "id": "two-factor",
+      "title": "Two-factor sign-in",
+      "image": "two-factor.png",
+      "intro": "With two-factor sign-in on, your password alone cannot open the panel. Each sign-in also needs a 6-digit code from an authenticator app, or a tap on Approve in your Telegram chat.",
+      "steps": [
+        "Open Settings → Your security. While two-factor is off, Home also shows a yellow Turn on two-factor sign-in reminder that opens this page.",
+        "Authenticator app: click Set up the authenticator app and scan the QR code with Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden or another TOTP app. If you can't scan, type in the key shown under it.",
+        "Type the 6-digit code the app shows and click Turn on.",
+        "Save the 8 recovery codes it then shows (Copy all) in your password manager. Each one signs you in once if you lose your phone. They are shown only this once.",
+        "Telegram: once your chat is linked (Settings → Telegram bot), click Turn on under Approve on Telegram. Each sign-in then waits until you tap ✅ Approve on the bot's Sign-in request message.",
+        "From then on, sign in with your email and password as usual, then type the code, or tap Approve on Telegram. The page continues by itself."
+      ],
+      "tips": [
+        "You can turn on both. Either one is then enough to sign in, and Lost your phone? Use a recovery code is always there.",
+        "Tap ⛔ Deny on a sign-in request you did not start, then change your password: whoever started it knows it.",
+        "Five wrong codes end the attempt, and each code works only once.",
+        "Turning a method off or making new recovery codes asks for your password again."
+      ]
+    },
+    {
       "id": "home",
       "title": "The Home screen",
       "image": "home.png",
@@ -88,6 +108,23 @@
       ]
     },
     {
+      "id": "uptime",
+      "title": "Uptime monitoring",
+      "image": "uptime.png",
+      "intro": "The panel opens every site's front page once a minute. If a site fails twice in a row, linked Telegram admins get a 🔴 DOWN message, and a 🟢 back-up message when it answers again.",
+      "steps": [
+        "Monitoring is on for every enabled site. Open a site under Sites to see its Uptime section: whether it is up now and since when, the last 24 hours and 30 days as a percentage, the average response time and the last check.",
+        "The Daily uptime bars show the last 30 days. Green is above 99.9%, then lime, amber, and red below 95%. Hover a bar for that day's figure.",
+        "To stop monitoring a site, open it, click Edit and turn off Monitor uptime.",
+        "In Telegram, send /uptime (or tap 📈 Uptime) for every site's state, with any down site first. A site's page in the bot shows its uptime too."
+      ],
+      "tips": [
+        "Up means the site answered below HTTP 500. A 404 or a redirect to a login page still counts as up: the server is working.",
+        "The checks run from this server. They catch a crashed app, a broken nginx config or an expired certificate, but not a network problem between your visitors and the server.",
+        "If you get a DOWN message, tap 🟢 Node apps in it to check the app behind the site, and restart it from there."
+      ]
+    },
+    {
       "id": "git",
       "title": "Sites from a Git repository",
       "image": "/guide/site-git.png",
@@ -154,6 +191,26 @@
         "Certificates renew automatically before they expire; Expiring soon (20 days or less) means renewal has been failing — check that the domain still points here.",
         "Wildcard certificates (*.example.com) are not supported; list each name instead.",
         "Test mode uses Let's Encrypt staging — useful to check a domain without hitting rate limits; browsers do not trust it."
+      ]
+    },
+    {
+      "id": "backups",
+      "title": "Backups and restore",
+      "image": "backups.png",
+      "intro": "Each night the panel backs up every project: a dump of each database its .env files name, plus one archive of the .env files, the uploads (storage/app/public) and, for hosted sites, public_html. Backups are kept on this server and, once you add one, on off-site storage too.",
+      "steps": [
+        "Open Backups in the sidebar. Status shows the nightly time, the last run, how much is kept here and whether an off-site copy is set up.",
+        "What is backed up lists each project with its databases and files. It finds them by itself, so nothing needs adding. Click the icon on a row to back up that project only, now.",
+        "Click Back up now to back up everything. The log shows its progress (refresh to follow it), and linked Telegram admins get the result.",
+        "Click Backup settings to change the time and how many days are kept. Add off-site storage there too: Cloudflare R2, AWS S3 or Backblaze B2 (endpoint, bucket, access key ID and secret). Saving sends a test file, so a wrong key is caught at once.",
+        "To restore, find the archive under Archives and click its restore icon. The next page says exactly what will change. Click Restore now.",
+        "A restore first makes a fresh safety backup of that project, so a mistaken restore can be undone from the same list."
+      ],
+      "tips": [
+        "Every night Telegram gets a short report: projects, files, size and whether the off-site copy worked. A failure arrives as ⚠️ or ❌ with the reason.",
+        "Archives that have expired here but are still off-site show Where: off-site. Restoring one downloads it first.",
+        "For R2, make an API token with Object Read & Write limited to the backup bucket, so a leaked key cannot touch anything else.",
+        "In Telegram, send /backups for the recent runs and a Back up everything now button."
       ]
     },
     {
@@ -428,6 +485,18 @@
     {
       "q": "Someone else found my bot. Can they use it?",
       "a": "No. The bot answers strangers only with how to link, and linking needs a one-time link from a signed-in admin. Group chats are always refused."
+    },
+    {
+      "q": "I lost my phone and can't get a sign-in code. What now?",
+      "a": "On the code step, click Lost your phone? Use a recovery code and type one of the codes you saved when you turned two-factor on. Then open Settings → Your security, turn the authenticator app off and set it up again on your new phone. With no recovery code left, another admin can't do it for you. Run php artisan tinker on the server and clear two_factor_confirmed_at for your admin."
+    },
+    {
+      "q": "Where are backups kept on the server?",
+      "a": "In /var/backups/ariya-panel, one folder per run (date_time). The folder belongs to the panel user and only that user can read it. Old runs are removed after the number of days set in Backup settings."
+    },
+    {
+      "q": "Why did I get a DOWN message when the site works for me?",
+      "a": "The check runs from the server itself and failed twice in a row, one minute apart. Open the site page: Last check shows the error. Common causes are an app restarting during a deploy, or the server's DNS not resolving the domain. A back-up message follows as soon as a check passes."
     }
   ]
 }

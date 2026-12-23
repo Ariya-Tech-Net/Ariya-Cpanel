@@ -36,6 +36,14 @@ encrypted request and response payloads.
 - **Telegram bot**: status, sites, certificates (issue/renew), Node apps, services,
   deploys and updates from a chat, with confirmations and alerts (expiring certificates,
   failed services/apps, full disk, sign-ins). Settings → Telegram bot.
+- **Two-factor sign-in** (Settings → Your security): authenticator-app codes (TOTP) with
+  one-time recovery codes, and/or approving each sign-in with a Telegram button.
+- **Uptime monitoring**: every site checked each minute; Telegram alerts on down/up with
+  the HTTP code and response time; a 30-day uptime chart on each site page; `/uptime` in the bot.
+- **Backups**: every night, a dump of each project's MySQL databases (found from its
+  `.env` files) plus its `.env` files, uploads and `public_html`, kept N days in
+  `/var/backups/ariya-panel` and copied to Cloudflare R2 / S3 / B2. One-click restore
+  (with a safety copy first), a nightly Telegram report and `/backups` in the bot.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

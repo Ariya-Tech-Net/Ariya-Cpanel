@@ -68,6 +68,7 @@ class SiteRepository
             'max_body_mb' => $data['max_body_mb'] ?? 64,
             'enabled' => (bool) ($data['enabled'] ?? true),
             'notes' => $data['notes'] ?? null,
+            'monitor' => (bool) ($data['monitor'] ?? $site->monitor ?? true),
             'web_dir' => $data['web_dir'] ?? null,
             'git_url' => $data['git_url'] ?? null,
             'git_branch' => $data['git_branch'] ?? null,
@@ -182,6 +183,7 @@ class SiteRepository
                 'nginx_config' => str_replace("\r\n", "\n", $data['nginx_config']),
                 'enabled' => (bool) ($data['enabled'] ?? true),
                 'notes' => $data['notes'] ?? null,
+                'monitor' => (bool) ($data['monitor'] ?? $site->monitor ?? true),
             ]);
             $site->fill(Site::parseConfig($site->nginx_config, $site->domain));
 
@@ -197,6 +199,7 @@ class SiteRepository
             'max_body_mb' => $data['max_body_mb'] ?? 64,
             'enabled' => (bool) ($data['enabled'] ?? true),
             'notes' => $data['notes'] ?? null,
+            'monitor' => (bool) ($data['monitor'] ?? $site->monitor ?? true),
             'web_dir' => $data['web_dir'] ?? null,
             'git_branch' => $data['git_branch'] ?? null,
         ]);
@@ -345,6 +348,28 @@ class SiteRepository
         return null;
     }
 
+    private function uptimeSection(Site $site): KeyValueSection
+    {
+        $uptime = app(\App\Services\Uptime::class);
+        $u = $uptime->stats($site);
+        $section = KeyValueSection::make('Uptime', LucideIcons::Activity);
+        if (! $site->monitor) {
+            return $section->addMany([ShowField::text('Monitoring', 'Off for this site — turn on "Monitor uptime" in Edit.')]);
+        }
+        $last = $u['last'];
+
+        return $section->addMany(array_filter([
+            ShowField::badge('Now', match ($u['state']) { 'up' => 'Up', 'down' => 'Down', default => 'Not checked yet' },
+                match ($u['state']) { 'up' => BadgeColor::Green, 'down' => BadgeColor::Red, default => BadgeColor::Gray }),
+            ShowField::text($u['state'] === 'down' ? 'Down since' : 'Up since', $u['since']?->diffForHumans() ?? '—'),
+            ShowField::text('Last 24 hours', $u['day_pct'] === null ? '—' : $u['day_pct'] . '% up' . ($u['avg_ms'] ? " · {$u['avg_ms']} ms average" : '')),
+            ShowField::text('Last 30 days', $u['month_pct'] === null ? '—' : $u['month_pct'] . '% up'),
+            $last ? ShowField::text('Last check', \Illuminate\Support\Carbon::parse($last->checked_at)->diffForHumans() . ' · '
+                . ($last->ok ? "HTTP {$last->status}, {$last->ms} ms" : ($last->error ?: 'failed')) . ' · ' . $uptime->url($site)) : null,
+            ShowField::html('Daily uptime', $uptime->chartHtml($u['chart']))->colSpan(2),
+        ]));
+    }
+
     public function show(Site $site): DynamicShow
     {
         $cert = $site->ssl ? $this->certificates->find($site->cert_name ?: $site->domain) : null;
@@ -420,6 +445,7 @@ class SiteRepository
             ]));
         }
         $show->section($ssl);
+        $show->section($this->uptimeSection($site));
 
         return ($config ? $show->section($config) : $show)->section($log);
     }

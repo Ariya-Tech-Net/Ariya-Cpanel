@@ -165,9 +165,12 @@ class Bot
             'deploy' => $this->deployList(),
             'update', 'updates' => $this->updates(),
             'activity', 'log' => $this->activity(),
+            'uptime' => $this->uptime(),
+            'backups', 'backup' => $this->backupsList(),
             'notify' => $this->toggleNotify(),
             'whoami' => $this->whoami(),
             'unlink' => $this->unlink(),
+            '2fa' => $this->approveSignIn((string) $param),
             'a' => $this->confirm((string) $param),
             'y' => $this->run((string) $param),
             'n' => $this->reply('✖️ Cancelled.', [[$this->btn('⬅️ Menu', 'menu')]]),
@@ -197,6 +200,7 @@ class Bot
             [$this->btn('📊 Status', 'status'), $this->btn('🌐 Sites', 'sites:0')],
             [$this->btn('🔒 Certificates', 'certs'), $this->btn('🟢 Node apps', 'apps')],
             [$this->btn('⚙️ Services', 'services'), $this->btn('🚀 Deploy', 'deploy')],
+            [$this->btn('📈 Uptime', 'uptime'), $this->btn('💾 Backups', 'backups')],
             [$this->btn('⬆️ Updates', 'update'), $this->btn('📜 Activity', 'activity')],
             [$this->btn(($this->admin?->telegram_notify ? '🔔 Alerts on' : '🔕 Alerts off'), 'notify'), ['text' => '🖥 Open panel', 'url' => $this->panelUrl()]],
         ];
@@ -318,6 +322,7 @@ class Bot
             $site->git_branch || $site->git_commit ? '🔀 Git: ' . Telegram::e(trim(($site->git_branch ?: '') . ' @ ' . substr((string) $site->git_commit, 0, 7), ' @')) : null,
             '🧭 DNS: ' . $this->pointsTo($site->domain),
             '📡 Live: ' . $this->probe(($site->ssl ? 'https://' : 'http://') . $site->domain),
+            $site->monitor ? '📈 Uptime: ' . $this->uptimeLine($site) : null,
             $site->last_error ? '⚠️ ' . Telegram::e(mb_substr($site->last_error, 0, 300)) : null,
         ];
 
@@ -456,6 +461,48 @@ class Bot
             [[$this->action('⬆️ Update now', 'update', [])], [$this->btn('⬅️ Menu', 'menu')]]);
     }
 
+    private function backupsList(): void
+    {
+        $backups = app(\App\Services\Backups::class);
+        $runs = $backups->history(8);
+        $lines = $runs->map(fn ($r) => match ($r->status) { 'ok' => '✅', 'partial' => '⚠️', 'running' => '⏳', default => '❌' }
+            . ' ' . \Illuminate\Support\Carbon::parse($r->started_at)->format('D j M H:i') . ' · ' . Telegram::e($r->trigger . ($r->target ? " {$r->target}" : ''))
+            . ($r->trigger !== 'restore' ? ' · ' . \Illuminate\Support\Number::fileSize((int) $r->bytes, 1) : ''))->implode("\n");
+        $state = $backups->state();
+        $this->reply("💾 <b>Backups</b>\n" . ($backups->enabled() ? 'Every night at ' . $backups->time() : 'Nightly backup is <b>off</b>')
+            . ' · kept ' . $backups->keepDays() . ' days' . ($backups->remote() ? ' · off-site ✔' : ' · <i>no off-site copy</i>')
+            . ($state['running'] ? "\n⏳ A backup is running now." : '') . "\n\n" . ($lines ?: 'No backups yet.'),
+            [...(! $state['running'] ? [[$this->action('💾 Back up everything now', 'backup', [])]] : []), [$this->btn('🔁 Refresh', 'backups'), $this->btn('⬅️ Menu', 'menu')]]);
+    }
+
+    private function uptimeLine(Site $site): string
+    {
+        $u = app(\App\Services\Uptime::class)->stats($site);
+        if ($u['state'] === null) {
+            return 'not checked yet';
+        }
+
+        return ($u['state'] === 'down' ? '🔴 down ' : '🟢 up ') . ($u['since'] ? 'for ' . $u['since']->diffForHumans(null, true) : '')
+            . ($u['day_pct'] !== null ? " · {$u['day_pct']}% 24h" : '') . ($u['month_pct'] !== null ? " · {$u['month_pct']}% 30d" : '')
+            . ($u['avg_ms'] ? " · {$u['avg_ms']} ms" : '');
+    }
+
+    private function uptime(): void
+    {
+        $uptime = app(\App\Services\Uptime::class);
+        $sites = Site::query()->where('monitor', true)->where('enabled', true)->orderByRaw("case when uptime_state = 'down' then 0 else 1 end")->orderBy('domain')->get();
+        $lines = $sites->take(40)->map(function (Site $s) use ($uptime) {
+            $u = $uptime->stats($s);
+
+            return ($u['state'] === 'down' ? '🔴' : ($u['state'] === 'up' ? '🟢' : '⚪')) . ' <b>' . Telegram::e($s->domain) . '</b>'
+                . ($u['day_pct'] !== null ? " {$u['day_pct']}%" : '') . ($u['avg_ms'] ? " · {$u['avg_ms']} ms" : '')
+                . ($u['state'] === 'down' && $u['since'] ? ' · down ' . $u['since']->diffForHumans(null, true) : '');
+        })->implode("\n");
+        $down = $sites->where('uptime_state', 'down')->count();
+        $this->reply('📈 <b>Uptime</b> — last 24 hours, checked every minute' . "\n" . ($down ? "🔴 {$down} down\n" : "All up.\n") . "\n" . ($lines ?: 'No monitored sites.'),
+            [[$this->btn('🔁 Refresh', 'uptime'), $this->btn('⬅️ Menu', 'menu')]]);
+    }
+
     private function activity(): void
     {
         $lines = ActivityLog::query()->with('admin')->latest()->limit(12)->get()->map(fn ($l) => ($l->success ? '✅' : '❌') . ' <b>'
@@ -484,6 +531,25 @@ class Bot
         Activity::log('telegram.unlink', $this->admin->email, true, 'from Telegram');
         $this->admin->forceFill(['telegram_chat_id' => null, 'telegram_name' => null, 'telegram_linked_at' => null])->save();
         $this->tg->send($this->chat, '👋 Unlinked. This chat can no longer control the panel. Link it again from Settings → Telegram bot.');
+    }
+
+    /** "Approve" / "Deny" on a sign-in request (two-factor by Telegram). */
+    private function approveSignIn(string $param): void
+    {
+        [$answer, $token] = array_pad(explode(':', $param, 2), 2, '');
+        $twoFactor = app(\App\Services\TwoFactor::class);
+        $challenge = $twoFactor->get($token);
+        if (! $challenge || $challenge['admin'] !== $this->admin->id || $challenge['status'] !== 'pending') {
+            $this->reply('⌛ That sign-in request expired or was already answered.');
+
+            return;
+        }
+        $challenge['status'] = $answer === 'y' ? 'approved' : 'denied';
+        $twoFactor->put($token, $challenge);
+        Activity::log($answer === 'y' ? 'auth.2fa-approved' : 'auth.2fa-denied', $this->admin->email, $answer === 'y', "sign-in from {$challenge['ip']} (Telegram)");
+        $this->reply($answer === 'y'
+            ? '✅ <b>Approved.</b> The sign-in from <code>' . Telegram::e($challenge['ip']) . '</code> goes through.'
+            : '⛔ <b>Denied.</b> The sign-in from <code>' . Telegram::e($challenge['ip']) . '</code> was refused. If it was not you, change your password now.');
     }
 
     // ---- actions (always confirmed) -------------------------------------------------
@@ -596,6 +662,10 @@ class Bot
                     $script = $this->scripts->find($args['id']) ?? throw new HelperException('That script is gone.');
                     $this->scripts->start([$script['id']], $this->admin->id);
                     $this->reply('🚀 <b>' . Telegram::e($script['project']) . '/all.sh</b> started. I\'ll message you when it finishes.', [[$this->btn('🚀 Deploy', 'deploy'), $this->btn('⬅️ Menu', 'menu')]]);
+                    break;
+                case 'backup':
+                    app(\App\Services\Backups::class)->start('telegram', null, null, $this->admin->id);
+                    $this->reply('💾 Backup started. I\'ll message you the result.', [[$this->btn('💾 Backups', 'backups'), $this->btn('⬅️ Menu', 'menu')]]);
                     break;
                 case 'update':
                     $this->updater->start($this->admin->id);

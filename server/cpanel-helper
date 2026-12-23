@@ -50,6 +50,8 @@ CONF = {
     "letsencrypt_live": "/etc/letsencrypt/live",
     "postfix_sni_map": "/etc/postfix/vmail_ssl.map",
     "dovecot_conf": "/etc/dovecot/dovecot.conf",
+    "projects_root": "/var/www/sites",
+    "backup_root": "/var/backups/ariya-panel",
 }
 
 try:
@@ -66,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 7
+HELPER_VERSION = 8
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1342,6 +1344,290 @@ def cmd_mail_service(args):
     out({"ok": True, "steps": steps, **state})
 
 
+# --------------------------------------------------------------------------
+# MySQL / MariaDB: databases and backups
+# --------------------------------------------------------------------------
+
+DB_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+DB_USER_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
+SYSTEM_DBS = {"mysql", "information_schema", "performance_schema", "sys", "phpmyadmin", "roundcube", "roundcubemail"}
+_MYSQL_BASE = None
+
+
+def mysql_base(tool="mysql"):
+    """How root reaches the database server: Debian's maintenance account, else root over the socket."""
+    global _MYSQL_BASE
+    if _MYSQL_BASE is None:
+        options = []
+        if os.path.isfile("/etc/mysql/debian.cnf"):
+            options.append(["--defaults-file=/etc/mysql/debian.cnf"])
+        options += [["--no-defaults", "-u", "root"], []]
+        for opt in options:
+            try:
+                code, _ = run(["mysql", *opt, "-N", "-e", "SELECT 1"], timeout=15)
+            except FileNotFoundError:
+                raise Refused("MySQL/MariaDB client is not installed")
+            if code == 0:
+                _MYSQL_BASE = opt
+                break
+        else:
+            raise Refused("cannot log in to MySQL as root")
+    return [tool, *_MYSQL_BASE]
+
+
+def sql(query, timeout=60):
+    code, output = run(mysql_base() + ["-N", "-B", "-e", query], timeout=timeout)
+    if code != 0:
+        raise Refused("MySQL: " + output.strip()[-1000:])
+    return [line.split("\t") for line in output.splitlines() if line.strip()]
+
+
+def db_name(value):
+    value = str(value or "").strip()
+    if not DB_NAME_RE.match(value):
+        raise Refused(f"invalid database name: {value!r}")
+    return value
+
+
+def cmd_db_list(_args):
+    rows = sql("SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0), COUNT(t.table_name) "
+               "FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name "
+               "GROUP BY s.schema_name ORDER BY s.schema_name", timeout=120)
+    grants = {}
+    for user, host, db in sql("SELECT User, Host, Db FROM mysql.db"):
+        grants.setdefault(db.replace("\\_", "_"), []).append(f"{user}@{host}")
+    dbs = [{"name": n, "bytes": int(float(b)), "tables": int(t), "system": n in SYSTEM_DBS, "users": sorted(grants.get(n, []))}
+           for n, b, t in rows]
+    out({"ok": True, "databases": dbs})
+
+
+def cmd_db_create(_args):
+    """stdin: {database, user, password}. Creates both; the user gets every right on that database only."""
+    data = read_stdin_json()
+    name = db_name(data.get("database"))
+    user = str(data.get("user") or "").strip()
+    password = str(data.get("password") or "")
+    if not DB_USER_RE.match(user):
+        raise Refused("invalid user name (letters, digits, _; up to 32)")
+    if len(password) < 12 or "'" in password or "\\" in password:
+        raise Refused("the password must be at least 12 characters, without quotes or backslashes")
+    if name in SYSTEM_DBS:
+        raise Refused("that name is reserved")
+    if sql(f"SELECT schema_name FROM information_schema.schemata WHERE schema_name = '{name}'"):
+        raise Refused(f"database {name} already exists")
+    sql(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    for host in ("localhost", "127.0.0.1"):
+        sql(f"CREATE USER IF NOT EXISTS '{user}'@'{host}' IDENTIFIED BY '{password}'")
+        sql(f"GRANT ALL PRIVILEGES ON `{name}`.* TO '{user}'@'{host}'")
+    sql("FLUSH PRIVILEGES")
+    out({"ok": True, "database": name, "user": user})
+
+
+def project_roots():
+    return [r for r in dict.fromkeys([CONF["projects_root"], CONF["sites_root"]]) if r and os.path.isdir(r)]
+
+
+def read_env(path):
+    env = {}
+    try:
+        with open(path, errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return env
+
+
+def backup_targets():
+    """Every project folder: its local MySQL databases (from Laravel-style .env files),
+    the .env files themselves, uploads (storage/app/public) and, for hosted sites, public_html."""
+    targets = {}
+    for root in project_roots():
+        hosted = os.path.realpath(root) == os.path.realpath(CONF["sites_root"])
+        for entry in sorted(os.listdir(root)):
+            pdir = os.path.join(root, entry)
+            if not os.path.isdir(pdir) or os.path.islink(pdir) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", entry):
+                continue
+            if os.path.isfile(os.path.join(pdir, "server", "cpanel-helper")):
+                continue  # the panel itself: its data lives in its own database, backed up below if MySQL
+            t = targets.setdefault(entry, {"name": entry, "dir": pdir, "databases": [], "files": []})
+            parts = [pdir] + [os.path.join(pdir, d) for d in sorted(os.listdir(pdir)) if os.path.isdir(os.path.join(pdir, d)) and not d.startswith(".") and d not in ("node_modules", "vendor")]
+            for part in parts:
+                envf = os.path.join(part, ".env")
+                if os.path.isfile(envf):
+                    t["files"].append(os.path.relpath(envf, pdir))
+                    env = read_env(envf)
+                    if env.get("DB_CONNECTION", "mysql") in ("mysql", "mariadb") and DB_NAME_RE.match(env.get("DB_DATABASE", "")) \
+                            and env.get("DB_HOST", "127.0.0.1") in ("127.0.0.1", "localhost", "") and env["DB_DATABASE"] not in t["databases"]:
+                        t["databases"].append(env["DB_DATABASE"])
+                uploads = os.path.join(part, "storage", "app", "public")
+                if os.path.isdir(uploads) and not os.path.islink(uploads):
+                    t["files"].append(os.path.relpath(uploads, pdir))
+            if hosted and os.path.isdir(os.path.join(pdir, "public_html")):
+                t["files"].append("public_html")
+            if not t["databases"] and not t["files"]:
+                del targets[entry]
+    return targets
+
+
+def backup_dir():
+    root = CONF["backup_root"]
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    shutil.chown(root, CONF["site_owner"], CONF["site_owner"]) if CONF["site_owner"] else None
+    os.chmod(root, 0o700)
+    return root
+
+
+def cmd_backup_scan(_args):
+    targets = backup_targets()
+    try:
+        existing = {r[0] for r in sql("SELECT schema_name FROM information_schema.schemata")}
+    except Refused:
+        existing = None
+    for t in targets.values():
+        if existing is not None:
+            t["missing_databases"] = [d for d in t["databases"] if d not in existing]
+            t["databases"] = [d for d in t["databases"] if d in existing]
+    out({"ok": True, "root": CONF["backup_root"], "targets": list(targets.values())})
+
+
+def cmd_backup_run(args):
+    """backup-run <target> <stamp>: one gzip'd dump per database and one tar.gz of the files."""
+    if len(args) < 2:
+        raise Refused("usage: backup-run <target> <stamp>")
+    targets = backup_targets()
+    if args[0] not in targets:
+        raise Refused(f"unknown backup target: {args[0]!r}")
+    stamp = args[1]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}", stamp):
+        raise Refused("stamp must look like 2026-01-31_0240")
+    t = targets[args[0]]
+    dest = os.path.join(backup_dir(), stamp)
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    owner = CONF["site_owner"] or "root"
+    shutil.chown(dest, owner, owner)
+    made, errors = [], []
+    for db in t["databases"]:
+        path = os.path.join(dest, f"{t['name']}.db.{db}.sql.gz")
+        tmp = path + ".part"
+        dump = subprocess.Popen(mysql_base("mysqldump") + ["--single-transaction", "--quick", "--routines", "--triggers",
+                                "--default-character-set=utf8mb4", "--databases", db], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with open(tmp, "wb") as fh:
+            gz = subprocess.Popen(["gzip", "-6"], stdin=dump.stdout, stdout=fh)
+            dump.stdout.close()
+            gz.wait(timeout=7200)
+            err = dump.stderr.read().decode(errors="replace")
+            dump.wait(timeout=60)
+        if dump.returncode != 0 or gz.returncode != 0:
+            os.remove(tmp)
+            errors.append(f"{db}: " + (err.strip()[-500:] or "mysqldump failed"))
+            continue
+        os.replace(tmp, path)
+        made.append(path)
+    files = [f for f in t["files"] if os.path.exists(os.path.join(t["dir"], f))]
+    if files:
+        path = os.path.join(dest, f"{t['name']}.files.tar.gz")
+        code, output = run(["tar", "-czf", path + ".part", "-C", t["dir"], "--exclude=node_modules", "--exclude=.git",
+                            "--warning=no-file-changed", "--", *files], timeout=7200)
+        if code not in (0, 1):  # 1 = a file changed while being read: still a usable archive
+            os.path.exists(path + ".part") and os.remove(path + ".part")
+            errors.append("files: " + output.strip()[-500:])
+        else:
+            os.replace(path + ".part", path)
+            made.append(path)
+    result = []
+    for path in made:
+        shutil.chown(path, owner, owner)
+        os.chmod(path, 0o600)
+        result.append({"file": os.path.relpath(path, CONF["backup_root"]), "bytes": os.path.getsize(path)})
+    out({"ok": not errors or bool(made), "target": t["name"], "files": result, "errors": errors,
+         **({"error": "; ".join(errors)} if errors and not made else {})}, 0 if made or not errors else 1)
+
+
+def cmd_backup_list(_args):
+    root = CONF["backup_root"]
+    items = []
+    if os.path.isdir(root):
+        for stamp in sorted(os.listdir(root), reverse=True):
+            d = os.path.join(root, stamp)
+            if os.path.isdir(d) and re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}", stamp):
+                for f in sorted(os.listdir(d)):
+                    if not f.endswith(".part"):
+                        items.append({"file": f"{stamp}/{f}", "bytes": os.path.getsize(os.path.join(d, f))})
+    code, df = run(["df", "-B1", "--output=avail", root if os.path.isdir(root) else "/"], timeout=10)
+    out({"ok": True, "root": root, "files": items, "free": int(df.split()[-1]) if code == 0 else None})
+
+
+def cmd_backup_prune(args):
+    keep = max(1, min(int(args[0]) if args else 7, 365))
+    root = CONF["backup_root"]
+    cutoff = time.time() - keep * 86400
+    removed = []
+    if os.path.isdir(root):
+        for stamp in os.listdir(root):
+            d = os.path.join(root, stamp)
+            if os.path.isdir(d) and re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}", stamp) and os.path.getmtime(d) < cutoff:
+                shutil.rmtree(d)
+                removed.append(stamp)
+    out({"ok": True, "removed": sorted(removed)})
+
+
+def backup_file(rel):
+    rel = str(rel or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}/[A-Za-z0-9][A-Za-z0-9._-]{0,200}", rel):
+        raise Refused("invalid backup file")
+    path = os.path.join(CONF["backup_root"], rel)
+    if not os.path.isfile(path):
+        raise Refused("that backup file does not exist")
+    return path
+
+
+def cmd_backup_restore(args):
+    """backup-restore <stamp/file>: a .db.<name>.sql.gz back into <name>, or a .files.tar.gz into its project folder."""
+    if not args:
+        raise Refused("usage: backup-restore <stamp/file>")
+    path = backup_file(args[0])
+    base = os.path.basename(path)
+    m = re.fullmatch(r"(.+)\.db\.([A-Za-z0-9_]{1,64})\.sql\.gz", base)
+    if m:
+        db = db_name(m.group(2))
+        if db in SYSTEM_DBS:
+            raise Refused("system databases are not restored here")
+        gz = subprocess.Popen(["gunzip", "-c", path], stdout=subprocess.PIPE)
+        p = subprocess.run(mysql_base() + ["--default-character-set=utf8mb4"], stdin=gz.stdout, capture_output=True, text=True, timeout=7200)
+        gz.wait(timeout=60)
+        if p.returncode != 0 or gz.returncode != 0:
+            raise Refused("restore failed: " + (p.stderr or "").strip()[-1500:])
+        out({"ok": True, "restored": "database", "database": db})
+    m = re.fullmatch(r"(.+)\.files\.tar\.gz", base)
+    if not m:
+        raise Refused("not a backup archive")
+    dirs = [os.path.join(r, m.group(1)) for r in project_roots() if os.path.isdir(os.path.join(r, m.group(1)))]
+    if not dirs or os.path.islink(dirs[0]):
+        raise Refused(f"the project folder {m.group(1)} no longer exists")
+    t = {"dir": dirs[0]}
+    # Refuse archives with absolute paths or .. (they were made with -C <project>).
+    code, listing = run(["tar", "-tzf", path], timeout=600)
+    if code != 0:
+        raise Refused("cannot read the archive")
+    if any(n.startswith("/") or ".." in n.split("/") for n in listing.splitlines()):
+        raise Refused("the archive holds unsafe paths")
+    code, output = run(["tar", "-xzf", path, "-C", t["dir"], "--no-same-owner", "--no-overwrite-dir"], timeout=7200)
+    if code != 0:
+        raise Refused("extract failed: " + output.strip()[-1500:])
+    owner = CONF["site_owner"] or "root"
+    pw = pwd.getpwnam(owner)
+    for name in listing.splitlines():
+        full = os.path.join(t["dir"], name.rstrip("/"))
+        if name and os.path.lexists(full):
+            os.lchown(full, pw.pw_uid, pw.pw_gid)
+    out({"ok": True, "restored": "files", "dir": t["dir"]})
+
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1365,6 +1651,13 @@ COMMANDS = {
     "mail-queue-action": cmd_mail_queue_action,
     "status": cmd_status,
     "service": cmd_service,
+    "db-list": cmd_db_list,
+    "db-create": cmd_db_create,
+    "backup-scan": cmd_backup_scan,
+    "backup-run": cmd_backup_run,
+    "backup-list": cmd_backup_list,
+    "backup-prune": cmd_backup_prune,
+    "backup-restore": cmd_backup_restore,
 }
 
 

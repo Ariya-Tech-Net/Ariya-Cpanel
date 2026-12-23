@@ -128,6 +128,7 @@ class ServerRepository
                 ? ['hostname' => 'demo-server', 'os' => 'Ubuntu 22.04.5 LTS', 'php' => '8.2.29', 'ip' => '203.0.113.10', 'mail_host' => 'mail.demo-company.com']
                 : []),
             'features' => ['mail' => (bool) config('panel.mail')],
+            'two_factor' => ($me = auth('sanctum')->user()) ? \App\Services\TwoFactor::enabled($me) : true,
             'services' => collect($status['services'] ?? [])->reject(fn ($s, $name) => self::hiddenService($name))->map(fn ($state, $name) => [
                 'name' => $name, 'label' => self::SERVICE_LABELS[$name] ?? $name, 'state' => $state,
             ])->values(),

@@ -15,7 +15,9 @@ export const usePanelAPI = (contentType: string = "application/json") => {
     update: "update",
   };
 
-  return { api: dedupeGet(defineApi(contentType)), apis };
+  const raw = defineApi(contentType);
+  const api = Object.assign(dedupeGet(raw), { raw: raw.raw });
+  return { api, apis };
 };
 
 // A lazy page can mount twice behind <Suspense>; collapse identical in-flight GETs.

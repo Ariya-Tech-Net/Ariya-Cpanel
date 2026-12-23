@@ -15,7 +15,7 @@ class Admin extends Authenticatable
 
     protected $fillable = ['name', 'email', 'password', 'last_login_at', 'telegram_notify'];
 
-    protected $hidden = ['password', 'remember_token', 'telegram_chat_id'];
+    protected $hidden = ['password', 'remember_token', 'telegram_chat_id', 'two_factor_secret', 'two_factor_recovery'];
 
     protected function casts(): array
     {
@@ -23,6 +23,8 @@ class Admin extends Authenticatable
             'password' => 'hashed',
             'telegram_notify' => 'boolean',
             'telegram_linked_at' => 'datetime',
+            'two_factor_confirmed_at' => 'datetime',
+            'telegram_approve' => 'boolean',
             'last_login_at' => 'datetime',
         ];
     }

@@ -8,12 +8,28 @@ export const usePanelAuth = defineStore("panelAuth", {
     sidebar: null as { nav?: any[]; home?: string; brandName?: string } | null,
   }),
   actions: {
-    async login(email: string, password: string): Promise<true | Record<string, string>> {
+    /** true = signed in; {two_factor, challenge, methods} = a second step is needed; otherwise field errors. */
+    async login(email: string, password: string): Promise<true | { two_factor: true; challenge: string; methods: string[] } | Record<string, string>> {
       try {
         const { api, apis } = usePanelAPI();
         const res: any = await api(apis.login, { method: "POST", body: { email, password } });
+        if (res.two_factor) return res;
         useAuthToken("panel_token").value = res.token;
         this.admin = res.admin;
+        return true;
+      } catch (err: any) {
+        return extractLaravelErrors(err);
+      }
+    },
+
+    /** Second step. No code = ask whether Telegram approved it yet ("pending" until then). */
+    async twoFactor(challenge: string, code?: string): Promise<true | "pending" | Record<string, string>> {
+      try {
+        const { api } = usePanelAPI();
+        const res: any = await api.raw("login/two-factor", { method: "POST", body: { challenge, code } });
+        if (res.status === 202) return "pending";
+        useAuthToken("panel_token").value = res._data.token;
+        this.admin = res._data.admin;
         return true;
       } catch (err: any) {
         return extractLaravelErrors(err);

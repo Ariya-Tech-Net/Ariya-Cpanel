@@ -11,6 +11,66 @@ use Illuminate\Support\Facades\Cache;
  */
 class FakeHelper
 {
+    private const BACKUP_TARGETS = [
+        ['name' => 'demo-shop', 'dir' => '/var/www/sites/demo-shop', 'databases' => ['demo_shop'], 'files' => ['api/.env', 'api/storage/app/public', 'nuxt/.env'], 'missing_databases' => []],
+        ['name' => 'demo-blog', 'dir' => '/var/www/sites/demo-blog', 'databases' => ['demo_blog'], 'files' => ['.env', 'storage/app/public'], 'missing_databases' => []],
+        ['name' => 'demo-company.com', 'dir' => '/var/www/hosted/demo-company.com', 'databases' => [], 'files' => ['public_html'], 'missing_databases' => []],
+    ];
+
+    private const DATABASES = [
+        ['name' => 'demo_blog', 'bytes' => 18_350_080, 'tables' => 24, 'system' => false, 'users' => ['demo_blog@localhost']],
+        ['name' => 'demo_shop', 'bytes' => 241_172_480, 'tables' => 63, 'system' => false, 'users' => ['demo_shop@127.0.0.1', 'demo_shop@localhost']],
+        ['name' => 'mysql', 'bytes' => 2_621_440, 'tables' => 31, 'system' => true, 'users' => []],
+        ['name' => 'phpmyadmin', 'bytes' => 540_672, 'tables' => 19, 'system' => true, 'users' => ['phpmyadmin@localhost']],
+    ];
+
+    private function backupRun(string $target, string $stamp): array
+    {
+        $t = collect(self::BACKUP_TARGETS)->firstWhere('name', $target);
+        if (! $t) {
+            return ['ok' => false, 'error' => "unknown backup target: '{$target}'"];
+        }
+        $dir = storage_path("app/fake-backups/{$stamp}");
+        is_dir($dir) || mkdir($dir, 0700, true);
+        $files = [];
+        foreach ($t['databases'] as $db) {
+            $files[] = "{$stamp}/{$target}.db.{$db}.sql.gz";
+        }
+        $files[] = "{$stamp}/{$target}.files.tar.gz";
+        $out = [];
+        foreach ($files as $f) {
+            $path = storage_path("app/fake-backups/{$f}");
+            file_put_contents($path, random_bytes(app()->runningUnitTests() ? 2048 : 400_000 + crc32($f) % 3_000_000)); // demo-sized, incompressible
+            $out[] = ['file' => $f, 'bytes' => filesize($path)];
+        }
+
+        return ['ok' => true, 'target' => $target, 'files' => $out, 'errors' => []];
+    }
+
+    private function backupList(): array
+    {
+        $root = storage_path('app/fake-backups');
+        $files = [];
+        foreach (is_dir($root) ? array_reverse(glob("{$root}/*/*") ?: []) : [] as $path) {
+            $files[] = ['file' => substr($path, strlen($root) + 1), 'bytes' => filesize($path)];
+        }
+        usort($files, fn ($a, $b) => strcmp($b['file'], $a['file']));
+
+        return ['ok' => true, 'root' => '/var/backups/ariya-panel', 'files' => $files, 'free' => 61_203_283_968];
+    }
+
+    private function dbCreate(array $input): array
+    {
+        $dbs = Cache::get('fake.dbs', self::DATABASES);
+        if (collect($dbs)->contains('name', $input['database'] ?? '')) {
+            return ['ok' => false, 'error' => "database {$input['database']} already exists"];
+        }
+        $dbs[] = ['name' => $input['database'], 'bytes' => 0, 'tables' => 0, 'system' => false, 'users' => [$input['user'] . '@127.0.0.1', $input['user'] . '@localhost']];
+        Cache::forever('fake.dbs', collect($dbs)->sortBy('name')->values()->all());
+
+        return ['ok' => true, 'database' => $input['database'], 'user' => $input['user']];
+    }
+
     public function handle(string $command, array $args, ?array $input): array
     {
         $certs = Cache::get('fake.certs', [[
@@ -37,6 +97,15 @@ class FakeHelper
                 ? ['ok' => true, 'released_to' => '/etc/nginx/sites-available/' . $args[0]] : ['ok' => true],
             'cert-delete', 'dkim-remove', 'mailbox-purge', 'mail-queue-action' => ['ok' => true],
             'site-disk' => ['ok' => true, 'sites' => []],
+            'backup-scan' => ['ok' => true, 'root' => '/var/backups/ariya-panel', 'targets' => self::BACKUP_TARGETS],
+            'backup-run' => $this->backupRun($args[0] ?? '', $args[1] ?? ''),
+            'backup-list' => $this->backupList(),
+            'backup-prune' => ['ok' => true, 'removed' => []],
+            'backup-restore' => str_contains($args[0] ?? '', '.db.')
+                ? ['ok' => true, 'restored' => 'database', 'database' => preg_replace('/^.*\.db\.(\w+)\.sql\.gz$/', '$1', $args[0])]
+                : ['ok' => true, 'restored' => 'files', 'dir' => '/var/www/sites/' . preg_replace('#^[^/]+/(.+)\.files\.tar\.gz$#', '$1', $args[0] ?? '')],
+            'db-list' => ['ok' => true, 'databases' => Cache::get('fake.dbs', self::DATABASES)],
+            'db-create' => $this->dbCreate($input ?? []),
             'site-log' => ['ok' => true, 'lines' => ['(local development: no logs)']],
             'cert-list' => ['ok' => true, 'certificates' => $certs],
             'cert-issue' => $this->issue($certs, $input ?? []),

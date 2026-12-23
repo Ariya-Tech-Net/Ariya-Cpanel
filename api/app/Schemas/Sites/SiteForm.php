@@ -35,6 +35,8 @@ class SiteForm extends ResourceForm
                     ->helper('Saved only if `nginx -t` accepts it; otherwise the previous config stays. '
                         . 'Logs must stay in /var/log/nginx, includes under /etc/nginx or /etc/letsencrypt.'),
                 DynamicInput::boolean('enabled', 'Site enabled')->value($model->enabled)->optional(),
+                DynamicInput::boolean('monitor', 'Monitor uptime')->value($model->monitor ?? true)->optional()
+                    ->helper('Checked every minute; Telegram alerts when it goes down and comes back.'),
                 DynamicInput::textarea('notes', 'Notes')->value($model->notes)->optional(),
             ];
         }
@@ -80,6 +82,8 @@ class SiteForm extends ResourceForm
             }
         }
 
+        $fields[] = DynamicInput::boolean('monitor', 'Monitor uptime')->value($model?->monitor ?? true)->optional()
+            ->helper('Checked every minute; Telegram alerts when it goes down and comes back.');
         $fields[] = DynamicInput::textarea('notes', 'Notes')->value($model?->notes)->optional();
 
         return $fields;

@@ -32,6 +32,8 @@ class Telegram
         'services' => 'System services',
         'deploy' => 'Run a project\'s all.sh',
         'update' => 'Panel updates',
+        'uptime' => 'Which sites are up or down',
+        'backups' => 'Backups: last runs, run one now',
         'activity' => 'Recent activity',
         'notify' => 'Turn alerts on or off',
         'whoami' => 'Which admin this chat is',

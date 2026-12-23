@@ -22,6 +22,7 @@ Route::post('telegram/webhook', \App\Http\Controllers\TelegramWebhookController:
 
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
+    Route::post('login/two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:60,1')->name('login.two-factor');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('logout');
@@ -103,6 +104,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('admins/{admin}', [AdminController::class, 'update'])->name('admins.update');
         Route::delete('admins/{admin}', [AdminController::class, 'destroy'])->name('admins.destroy');
         Route::put('settings', [SettingController::class, 'update'])->name('settings.update');
+        Route::post('backups/run', [\App\Http\Controllers\Admin\BackupController::class, 'run'])->name('backups.run');
+        Route::post('backups/restore', [\App\Http\Controllers\Admin\BackupController::class, 'restore'])->name('backups.restore');
+        Route::put('backups/settings', [\App\Http\Controllers\Admin\BackupController::class, 'settings'])->name('backups.settings');
+        Route::get('account/security', [\App\Http\Controllers\Admin\SecurityController::class, 'show'])->name('security.show');
+        Route::post('account/security/totp', [\App\Http\Controllers\Admin\SecurityController::class, 'setup'])->name('security.setup');
+        Route::post('account/security/totp/confirm', [\App\Http\Controllers\Admin\SecurityController::class, 'confirm'])->name('security.confirm');
+        Route::post('account/security/recovery', [\App\Http\Controllers\Admin\SecurityController::class, 'recovery'])->name('security.recovery');
+        Route::post('account/security/totp/disable', [\App\Http\Controllers\Admin\SecurityController::class, 'disable'])->name('security.disable');
+        Route::put('account/security/telegram', [\App\Http\Controllers\Admin\SecurityController::class, 'telegram'])->name('security.telegram');
         Route::post('telegram/test', [\App\Http\Controllers\Admin\TelegramController::class, 'test'])->name('telegram.test');
         Route::post('telegram/reconnect', [\App\Http\Controllers\Admin\TelegramController::class, 'reconnect'])->name('telegram.reconnect');
         Route::post('telegram/alerts', [\App\Http\Controllers\Admin\TelegramController::class, 'alerts'])->name('telegram.alerts');

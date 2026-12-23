@@ -23,6 +23,7 @@ class PanelSidebar
                     SidebarItem::make('/dns', 'DNS zones', LucideIcons::Network),
                 ),
                 SidebarItem::make('/certificates', 'SSL certificates', LucideIcons::Lock),
+                SidebarItem::make('/backups', 'Backups', LucideIcons::DatabaseBackup),
                 ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),
                     SidebarItem::make('/mail/accounts', 'Email accounts', LucideIcons::Inbox),
@@ -36,6 +37,7 @@ class PanelSidebar
                     SidebarItem::make('/admins', 'Admins', LucideIcons::Users),
                     SidebarItem::make('/settings', 'Panel settings', LucideIcons::Wrench),
                     SidebarItem::make('/telegram', 'Telegram bot', LucideIcons::Bot),
+                    SidebarItem::make('/account/security', 'Your security', LucideIcons::ShieldCheck),
                 ),
             ]);
     }

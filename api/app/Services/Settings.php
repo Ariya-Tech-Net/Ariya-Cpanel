@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Crypt;
  */
 class Settings
 {
-    public const SECRET = ['cloudflare_token', 'telegram_token'];
+    public const SECRET = ['cloudflare_token', 'telegram_token', 's3_key', 's3_secret'];
 
     public const DEFAULTS = [
         'server_ip' => 'panel.server_ip',

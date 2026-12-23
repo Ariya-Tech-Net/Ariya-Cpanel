@@ -14,7 +14,7 @@ class Site extends Model
     protected $fillable = [
         'project_id', 'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
         'force_https', 'max_body_mb', 'enabled', 'notes', 'last_error', 'nginx_config', 'imported_from',
-        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir',
+        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir', 'monitor',
     ];
 
     protected $hidden = ['git_url'];
@@ -32,6 +32,8 @@ class Site extends Model
             'max_body_mb' => 'integer',
             'git_url' => 'encrypted',
             'git_pulled_at' => 'datetime',
+            'monitor' => 'boolean',
+            'uptime_since' => 'datetime',
         ];
     }
 

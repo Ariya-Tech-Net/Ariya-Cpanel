@@ -104,6 +104,53 @@ Artisan::command('panel:update {--by=} {--auto}', function (App\Services\Updater
         : '❌ <b>Panel update ' . e($from) . ' → ' . e($to) . ' failed.</b> The panel keeps running the old version; see Settings → Updates for the log.');
 })->purpose('Update the panel (git pull + deploy)');
 
+Artisan::command('panel:uptime {--demo : local development: fill 30 days of believable history}', function (App\Services\Uptime $uptime) {
+    if ($this->option('demo')) {
+        abort_unless(config('panel.helper.mode') === 'fake', 1, 'Only in local development.');
+        foreach (App\Models\Site::all() as $site) {
+            foreach (range(29, 0) as $ago) {
+                $checks = 1440;
+                $up = $checks - (crc32($site->domain . $ago) % 9 === 0 ? crc32($ago . $site->domain) % 40 : 0);
+                Illuminate\Support\Facades\DB::table('uptime_days')->updateOrInsert(['site_id' => $site->id, 'day' => now()->subDays($ago)->toDateString()],
+                    ['checks' => $checks, 'up' => $up, 'ms_total' => $up * (80 + crc32($site->domain) % 200)]);
+            }
+            foreach (range(1, 60) as $m) {
+                Illuminate\Support\Facades\DB::table('uptime_checks')->insert(['site_id' => $site->id, 'ok' => true, 'status' => 200,
+                    'ms' => 80 + crc32($site->domain . $m) % 200, 'checked_at' => now()->subMinutes($m)]);
+            }
+            $site->forceFill(['uptime_state' => 'up', 'uptime_since' => now()->subDays(6)->subHours(4), 'uptime_fails' => 0])->saveQuietly();
+        }
+
+        return $this->info('Demo uptime history written.');
+    }
+    foreach ($uptime->check() as $r) {
+        $this->line(($r['ok'] ? '✔ ' : '✘ ') . $r['site'] . ' ' . ($r['status'] ?? '') . ' ' . ($r['ms'] ?? '') . ' ' . ($r['error'] ?? ''));
+    }
+})->purpose('Check every monitored site (uptime)');
+
+Artisan::command('panel:backup {--trigger=manual} {--target=} {--restore=} {--admin=}', function (App\Services\Backups $backups) {
+    $admin = $this->option('admin') ? (int) $this->option('admin') : null;
+    if ($admin) {
+        App\Services\Activity::as($admin);
+    }
+    $state = $backups->state();
+    $backups->writeState(['running' => true, 'pid' => getmypid(), 'trigger' => $this->option('trigger'), 'target' => $this->option('target'),
+        'restore' => $this->option('restore'), 'started_at' => now()->toIso8601String(), 'log' => $state['running'] ? $state['log'] : []]);
+    try {
+        if ($file = $this->option('restore')) {
+            $backups->restore($file, $admin);
+        } else {
+            $backups->run($this->option('trigger'), $this->option('target') ?: null, $admin);
+        }
+    } finally {
+        $state = $backups->state();
+        $state['running'] = false;
+        $state['finished_at'] = now()->toIso8601String();
+        $backups->writeState($state);
+    }
+    $this->line(implode("\n", $backups->state()['log']));
+})->purpose('Back up every project (or one, or restore an archive)');
+
 Artisan::command('panel:telegram-watch', function (App\Services\Telegram\Alerts $alerts) {
     foreach ($alerts->run() as $line) {
         $this->line($line);
@@ -111,6 +158,15 @@ Artisan::command('panel:telegram-watch', function (App\Services\Telegram\Alerts 
 })->purpose('Send Telegram alerts: expiring certificates, failed services and apps, full disk, updates');
 
 Illuminate\Support\Facades\Schedule::command('panel:check-update')->hourlyAt(17)->withoutOverlapping();
+// Nightly backups at the time set on the Backups page (read when the scheduler runs).
+try {
+    $backupAt = app(App\Services\Backups::class);
+    Illuminate\Support\Facades\Schedule::command('panel:backup --trigger=nightly')->dailyAt($backupAt->time())
+        ->when(fn () => $backupAt->enabled() && ! $backupAt->state()['running'])->runInBackground()->withoutOverlapping(720);
+} catch (Throwable) {
+    // not migrated yet
+}
+Illuminate\Support\Facades\Schedule::command('panel:uptime')->everyMinute()->withoutOverlapping(5);
 Illuminate\Support\Facades\Schedule::command('panel:telegram-watch')->everyTenMinutes()->withoutOverlapping(15);
 Illuminate\Support\Facades\Schedule::command('panel:update --auto')->dailyAt('04:23')->withoutOverlapping(120);
 
