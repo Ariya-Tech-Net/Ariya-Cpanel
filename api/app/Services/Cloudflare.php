@@ -41,8 +41,14 @@ class Cloudflare
     /** @return array<string, mixed> */
     private function send(string $method, string $uri, array $data = []): array
     {
+        $started = hrtime(true);
         $response = $this->http()->send($method, $uri, $method === 'GET' ? ['query' => $data] : ['json' => $data]);
         $body = $response->json() ?? [];
+        if ($method !== 'GET') {
+            Activity::trace("cloudflare {$method} {$uri}", $response->successful() && ($body['success'] ?? false),
+                json_encode(['sent' => $data, 'status' => $response->status(), 'errors' => $body['errors'] ?? [], 'result' => $body['result'] ?? null],
+                    JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), (int) ((hrtime(true) - $started) / 1e6));
+        }
 
         if (! $response->successful() || ! ($body['success'] ?? false)) {
             $errors = collect($body['errors'] ?? [])->pluck('message')->filter()->implode('; ');

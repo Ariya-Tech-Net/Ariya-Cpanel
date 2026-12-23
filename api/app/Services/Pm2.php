@@ -60,7 +60,9 @@ class Pm2
         if ($action === 'stop' && $this->isSelf($app)) {
             throw new HelperException('This is the panel itself; stopping it would take the panel offline. Restart it instead.');
         }
-        if (! $this->fake()) {
+        if ($this->fake()) {
+            Activity::trace("pm2 {$action} {$id} --update-env", true, "[PM2] Applying action {$action}ProcessId on app [{$id}](ids: [ '{$id}' ])\n[PM2] [{$app['name']}]({$id}) ✓", 412);
+        } else {
             $this->run([$action, (string) $id, '--update-env']);
             $this->run(['save']);
         }
@@ -127,12 +129,26 @@ class Pm2
             'PATH' => dirname($bin) . ':/usr/local/bin:/usr/bin:/bin',
         ]);
         $process->setTimeout(60);
+        $started = hrtime(true);
         $process->run();
+        if ($args[0] !== 'jlist') {
+            Activity::trace('pm2 ' . implode(' ', $args), $process->isSuccessful(),
+                $this->clean($process->getOutput() . $process->getErrorOutput()), (int) ((hrtime(true) - $started) / 1e6));
+        }
         if (! $process->isSuccessful()) {
             throw new HelperException('pm2 ' . $args[0] . ' failed: ' . mb_substr(trim($process->getErrorOutput() ?: $process->getOutput()), 0, 800));
         }
 
         return $process->getOutput();
+    }
+
+    /** pm2 output without colour codes or its box-drawing process table. */
+    private function clean(string $text): string
+    {
+        $text = preg_replace('/\e\[[0-9;]*m/', '', $text);
+        $lines = array_filter(explode("\n", $text), fn ($l) => ! preg_match('/^[\s│┌┐└┘├┤┬┴┼─]*$|^[│┌└├]/u', $l));
+
+        return implode("\n", $lines);
     }
 
     private function fake(): bool

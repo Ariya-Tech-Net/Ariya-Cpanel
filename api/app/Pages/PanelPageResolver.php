@@ -84,7 +84,9 @@ class PanelPageResolver implements PageResolver
             'services' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->servicesPage())),
             'services/pm2/{id}/logs' => fn ($id) => ctype_digit($id) && ($p = app(ServerRepository::class)->pm2LogsPage((int) $id))
                 ? $this->page(DynamicPage::show($p)) : null,
-            'activity' => fn () => $this->table(new ActivityTable, 'Activity log', LucideIcons::History, 'Every change made through the panel'),
+            'activity' => fn () => $this->table(new ActivityTable, 'Activity log', LucideIcons::History, 'Every change made through the panel. Open an entry for its full log.'),
+            'activity/{id}' => fn ($id) => ctype_digit($id) && ($l = \App\Models\ActivityLog::with('admin')->find($id))
+                ? $this->page(DynamicPage::show(app(ServerRepository::class)->activityPage($l))) : null,
             'admins' => fn () => $this->table(new AdminTable, 'Admins', LucideIcons::Users),
             'admins/create' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm())),
             'admins/{id}/edit' => fn ($id) => ($a = Admin::find($id)) ? $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm($a))) : null,

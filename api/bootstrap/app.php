@@ -23,5 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // The root helper / Cloudflare refused: a 422 with the reason, which the
         // panel shows as an error toast, rather than a 500 that hides it.
+        // A refusal from the server (bad input, nginx -t failed, helper out of date) is an
+        // answer for the admin, not an application error: shown as a 422, not logged.
+        $exceptions->dontReport(HelperException::class);
         $exceptions->render(fn (HelperException $e, Request $request) => response()->json(['message' => $e->getMessage()], 422));
     })->create();

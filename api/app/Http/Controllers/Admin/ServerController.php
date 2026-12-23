@@ -26,6 +26,11 @@ class ServerController extends Controller
     {
     }
 
+    public function status(): JsonResponse
+    {
+        return response()->json($this->server->liveStatus());
+    }
+
     public function serverSites(Request $request): JsonResponse
     {
         return response()->json(['sites' => $this->server->serverSites($request)]);

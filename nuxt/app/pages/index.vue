@@ -151,6 +151,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
             <div class="flex justify-between gap-3"><dt class="text-gray-500">IP address</dt><dd class="font-mono text-gray-900 dark:text-gray-100">{{ home?.server?.ip ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">Mail server</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.mail_host ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">System</dt><dd class="truncate text-gray-900 dark:text-gray-100">{{ home?.server?.os ?? "—" }}</dd></div>
+            <div class="flex justify-between gap-3"><dt class="text-gray-500">Panel version</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.panel_version ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-gray-500">PHP</dt><dd class="text-gray-900 dark:text-gray-100">{{ home?.server?.php ?? "—" }}</dd></div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500">Cloudflare DNS</dt>
@@ -162,8 +163,8 @@ onBeforeUnmount(() => timer && clearInterval(timer));
           </dl>
         </section>
 
-        <!-- CPU / memory / disk — the layer's card, on when UI settings → Dashboard allows it. -->
-        <DuiServerStatus />
+        <!-- CPU / memory / disk / uptime, live. -->
+        <ServerStatusCard />
 
         <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-gray-900">
           <div class="mb-3 flex items-center justify-between">

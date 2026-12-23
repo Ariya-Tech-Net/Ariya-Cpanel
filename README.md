@@ -17,13 +17,18 @@ encrypted request and response payloads.
   with `nginx -t`, rolled back on failure, editable in the panel, and can be handed back at any time.
 - **SSL certificates**: list, issue, renew, delete (a certificate still in use can't be deleted).
 - **DNS**: Cloudflare zones and records (needs an API token with Zone Read + DNS Edit).
-- **Email** on an existing Postfix/Dovecot virtual-mail database: domains, accounts,
+- **Email** on an existing Postfix/Dovecot virtual-mail database: domains (with a live
+  MX/SPF/DKIM/DMARC check per row and a *Publish DNS* button when one is wrong), accounts,
   forwarders and catch-all, DKIM keys, the mail queue, and a *DNS records for email*
   table that checks MX, SPF, DKIM and DMARC live and publishes them to Cloudflare.
 - **Services & pm2**: reload or restart nginx, PHP-FPM, MariaDB, Postfix, Dovecot and
   more. List the pm2 apps with port, status, uptime, CPU and memory; restart, start,
   stop, and read their logs.
-- Admin accounts, an activity log of every change, a dark mode, and a built-in **user guide** at `/guide`.
+- **Action logs**: every change is in the activity log with who, when and from which IP,
+  and a log page showing each server command it ran (nginx -t, systemctl, certbot, pm2,
+  Cloudflare) with its exact output and timing.
+- A live **server status** card (CPU, memory, disk, uptime), admin accounts, a dark mode,
+  and a built-in **user guide** at `/guide`.
 
 ## How it works
 
@@ -82,8 +87,18 @@ Its login is in `/var/www/sites/cpanel/.first-admin`. Then open `https://BASE_DO
 1. **Panel settings**: check the server IP and mail host, and paste a Cloudflare token for DNS.
 2. **All nginx sites → Import all** to take your existing sites under the panel.
 
-`server/setup-root.sh` is safe to run again; do so after updating, so the root helper is
-current too.
+## Update
+
+As the panel user, in the panel folder:
+
+```bash
+bash server/update.sh            # git pull, root step if the helper changed (asks for sudo), deploy
+bash server/update.sh --no-pull  # the files were already replaced (rsync, tarball)
+```
+
+It refuses to pull over local changes, re-runs `setup-root.sh` only when the root helper
+changed (the panel also warns on the home screen when the helper is out of date),
+then migrates, rebuilds and reloads pm2. The version is shown under *Server information*.
 
 ## Local development
 
@@ -112,6 +127,7 @@ for example `git config --global url."https://<user>:<token>@gitlab.com/ariya-pr
 | `server/cpanel-helper` | the root helper (Python, no dependencies) |
 | `server/setup-root.sh` | one-time root setup |
 | `server/deploy.sh` | build, migrate and (re)start, as the panel user |
+| `server/update.sh` | pull + root step when needed + deploy |
 | `server/panel.env.example` | install settings |
 
 ## License

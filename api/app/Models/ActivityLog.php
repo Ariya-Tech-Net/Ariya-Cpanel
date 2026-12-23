@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ActivityLog extends Model
 {
-    protected $fillable = ['admin_id', 'action', 'subject', 'success', 'details', 'ip'];
+    protected $fillable = ['admin_id', 'action', 'subject', 'success', 'details', 'output', 'duration_ms', 'ip'];
 
     protected function casts(): array
     {

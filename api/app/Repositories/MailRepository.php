@@ -67,7 +67,8 @@ class MailRepository
     {
         $page = TableFilter::for((new MailDomainTable)->build())
             ->apply(MailDomain::query()->withCount(['mailboxes', 'forwarders']), $this->filters($request));
-        $page->setCollection($page->getCollection()->map(fn ($d) => MailDomainTable::row($d)));
+        $cloudflare = $this->cloudflare->configured();
+        $page->setCollection($page->getCollection()->map(fn ($d) => MailDomainTable::row($d, $this->dns->summary($d->name), $cloudflare)));
 
         return $page;
     }
@@ -124,7 +125,13 @@ class MailRepository
     public function applyDns(MailDomain $domain): string
     {
         try {
+            // Publishing means "make it right": a domain without a DKIM key gets one first,
+            // otherwise its DKIM record could never be published.
+            if (($this->dns->summary($domain->name)['dkim'] ?? null) === 'missing key') {
+                $this->helper->call('dkim-generate', [$domain->name, 'default']);
+            }
             $lines = $this->dns->apply($domain->name);
+            $this->dns->forget($domain->name);
             Activity::log('mail.dns', $domain->name, true, implode("\n", $lines));
 
             return 'Cloudflare: ' . implode('; ', $lines);

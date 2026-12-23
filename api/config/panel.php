@@ -8,11 +8,16 @@
 | can be fixed without a redeploy.
 */
 return [
+    // VERSION at the repository root (also what server/update.sh reports).
+    'version' => trim((string) @file_get_contents(base_path('../VERSION'))) ?: 'dev',
+
     'helper' => [
         // sudo: run the root helper through `sudo -n` (the server).
         // fake: answer from app/Services/FakeHelper.php (local development, no root).
         'mode' => env('PANEL_HELPER_MODE', 'sudo'),
         'path' => env('PANEL_HELPER_PATH', '/usr/local/sbin/cpanel-helper'),
+        // HELPER_VERSION in server/cpanel-helper that this code expects.
+        'version' => 3,
     ],
 
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.

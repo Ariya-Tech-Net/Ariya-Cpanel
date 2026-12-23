@@ -20,8 +20,11 @@ class FakeHelper
             'key_path' => '/etc/letsencrypt/live/demo-company.com/privkey.pem',
         ]]);
 
+        $nginxOk = "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful";
+
         return match ($command) {
-            'site-apply' => ['ok' => true, 'config' => '/etc/nginx/sites-available/cpanel/' . ($input['domain'] ?? '') . '.conf'],
+            'site-apply' => ['ok' => true, 'config' => '/etc/nginx/sites-available/cpanel/' . ($input['domain'] ?? '') . '.conf',
+                'enabled' => $input['enabled'] ?? true, 'nginx_test' => $nginxOk],
             'site-adopt' => $this->adopt($input['file'] ?? ''),
             'site-remove' => str_ends_with($args[0] ?? '', 'demo-company.com')
                 ? ['ok' => true, 'released_to' => '/etc/nginx/sites-available/' . $args[0]] : ['ok' => true],
@@ -37,9 +40,11 @@ class FakeHelper
             'dkim-generate' => $this->dkim($args[0] ?? ''),
             'mail-usage' => ['ok' => true, 'usage' => []],
             'mail-queue' => ['ok' => true, 'queue' => []],
-            'status' => ['ok' => true, 'mail_queue' => 0, 'services' => array_fill_keys(
+            'status' => ['ok' => true, 'mail_queue' => 0, 'helper_version' => config('panel.helper.version'), 'services' => array_fill_keys(
                 ['nginx', 'php8.2-fpm', 'mariadb', 'postfix', 'dovecot', 'opendkim', 'redis-server', 'fail2ban', 'pdns'], 'active')],
-            'service' => ['ok' => true, 'service' => $args[0] ?? '', 'state' => 'active'],
+            'service' => ['ok' => true, 'service' => $args[0] ?? '', 'state' => 'active', 'output' => ($args[0] ?? '') === 'nginx'
+                ? "\$ nginx -t\n{$nginxOk}\n\n\$ systemctl reload nginx\n(no output)\n\n\$ systemctl status nginx\n● nginx.service - A high performance web server and a reverse proxy server\n     Active: active (running) since Mon 2026-11-30 08:12:41 UTC; 3 weeks 2 days ago\n   Main PID: 1123 (nginx)"
+                : "\$ systemctl reload " . ($args[0] ?? '') . "\n(no output)\n\n\$ systemctl status " . ($args[0] ?? '') . "\n● " . ($args[0] ?? '') . ".service\n     Active: active (running) since Mon 2026-11-30 08:12:44 UTC; 3 weeks 2 days ago"],
             default => ['ok' => false, 'error' => "unknown command {$command}"],
         };
     }
@@ -55,7 +60,10 @@ class FakeHelper
         ];
         Cache::forever('fake.certs', $certs);
 
-        return ['ok' => true, 'cert_name' => $name, 'domains' => $input['domains'], 'output' => 'Successfully received certificate.'];
+        return ['ok' => true, 'cert_name' => $name, 'domains' => $input['domains'], 'output' => "Saving debug log to /var/log/letsencrypt/letsencrypt.log\n"
+            . "Requesting a certificate for " . implode(' and ', $input['domains']) . "\n\n"
+            . "Successfully received certificate.\nCertificate is saved at: /etc/letsencrypt/live/{$name}/fullchain.pem\n"
+            . "Key is saved at:         /etc/letsencrypt/live/{$name}/privkey.pem\nThis certificate expires on " . now()->addDays(89)->toDateString() . '.'];
     }
 
     private function adopt(string $file): array

@@ -133,6 +133,52 @@ class MailDns
         return $report;
     }
 
+    public const SUMMARY_KEYS = ['mx', 'spf', 'dkim', 'dmarc'];
+
+    /**
+     * The four records mail delivery depends on, checked live: ok | different |
+     * missing | missing key. Cached a minute per domain so the domains table stays
+     * quick; {@see forget()} drops it after a publish.
+     *
+     * @return array<string, string>
+     */
+    public function summary(string $domain): array
+    {
+        if (config('panel.helper.mode') === 'fake') {
+            // Local development: a believable mix, the same on every load.
+            $n = crc32($domain) % 3;
+
+            return [
+                'mx' => 'ok', 'spf' => $n === 2 ? 'different' : 'ok',
+                'dkim' => \Illuminate\Support\Facades\Cache::has("fake.dkim.{$domain}") ? 'ok' : ($n === 0 ? 'ok' : 'missing key'),
+                'dmarc' => $n === 1 ? 'missing' : 'ok',
+            ];
+        }
+
+        return \Illuminate\Support\Facades\Cache::remember('maildns:summary:' . strtolower($domain), 60, function () use ($domain) {
+            $out = [];
+            foreach ($this->expected($domain) as $r) {
+                if (in_array($r['key'], self::SUMMARY_KEYS, true)) {
+                    $out[$r['key']] = $this->check($r);
+                }
+            }
+
+            return $out;
+        });
+    }
+
+    /** Drop the cached answers for a domain, so the next check sees the new records. */
+    public function forget(string $domain): void
+    {
+        $cache = \Illuminate\Support\Facades\Cache::store();
+        $cache->forget('maildns:summary:' . strtolower($domain));
+        foreach ($this->expected($domain) as $r) {
+            foreach ([DNS_MX, DNS_TXT, DNS_CNAME, DNS_A] as $type) {
+                $cache->forget("dns:{$type}:" . strtolower($r['name']));
+            }
+        }
+    }
+
     /** A DNS answer, cached for a minute so a page with many records never stalls. */
     public static function lookup(string $name, int $type): array
     {

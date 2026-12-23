@@ -11,6 +11,7 @@ export const usePanelAPI = (contentType: string = "application/json") => {
     logout: "auth/logout",
     session: "auth/check-login-status",
     home: "home",
+    serverStatus: "server-status",
   };
 
   return { api: dedupeGet(defineApi(contentType)), apis };

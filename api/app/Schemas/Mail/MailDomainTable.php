@@ -3,6 +3,8 @@
 namespace App\Schemas\Mail;
 
 use App\Models\Mail\MailDomain;
+use AriyaTech\DynamicUI\enums\BadgeColor;
+use AriyaTech\DynamicUI\enums\FormMethods;
 use AriyaTech\DynamicUI\enums\LucideIcons;
 use AriyaTech\DynamicUI\enums\TailwindClasses;
 use AriyaTech\DynamicUI\Models\Table\ColumnAction;
@@ -17,6 +19,9 @@ class MailDomainTable extends ResourceTable
             TableColumn::text('name', 'Domain')->hasAction()->cardTitle(),
             TableColumn::number('mailboxes_count', 'Accounts')->notSearchable(),
             TableColumn::number('forwarders_count', 'Forwarders')->notSearchable(),
+            ...array_map(fn ($key) => TableColumn::text("dns_{$key}", strtoupper($key))->notSortable()->notSearchable()
+                ->badgeColors(['OK' => BadgeColor::Green, 'Wrong' => BadgeColor::Amber, 'Missing' => BadgeColor::Red, 'No key' => BadgeColor::Red]),
+                ['mx', 'spf', 'dkim', 'dmarc']),
             TableColumn::actions(),
         ];
     }
@@ -51,14 +56,29 @@ class MailDomainTable extends ResourceTable
         return true;
     }
 
-    public static function row(MailDomain $d): array
+    private const DNS_LABELS = ['ok' => 'OK', 'different' => 'Wrong', 'missing' => 'Missing', 'missing key' => 'No key'];
+
+    /** @param array<string, string> $dns  MailDns::summary() — the live MX/SPF/DKIM/DMARC check */
+    public static function row(MailDomain $d, array $dns = [], bool $cloudflare = false): array
     {
+        $broken = array_filter($dns, fn ($state) => $state !== 'ok');
+        $fix = $broken
+            ? ($cloudflare
+                ? (new ColumnAction(link: route('admin.mail.domains.dns', $d->id), iconName: LucideIcons::CloudUpload,
+                    label: 'Publish DNS', tailwindClasses: TailwindClasses::TextSuccess))->method(FormMethods::Post)
+                    ->tooltip('Publish the correct ' . strtoupper(implode(', ', array_keys($broken))) . ' records to Cloudflare')->toArray()
+                : (new ColumnAction(link: '/settings', iconName: LucideIcons::Cloud, label: 'Connect Cloudflare',
+                    tailwindClasses: TailwindClasses::TextWarning))->tooltip('Add a Cloudflare token in Panel settings to publish records')->toArray())
+            : null;
+
         return [
             'id' => $d->id,
             'name' => [ColumnAction::linkAction(link: "/mail/domains/{$d->id}/show", label: $d->name, iconName: null)],
             'mailboxes_count' => $d->mailboxes_count,
             'forwarders_count' => $d->forwarders_count,
+            ...collect(['mx', 'spf', 'dkim', 'dmarc'])->mapWithKeys(fn ($k) => ["dns_{$k}" => self::DNS_LABELS[$dns[$k] ?? ''] ?? '—'])->all(),
             'actions' => [
+                ...($fix ? [$fix] : []),
                 (new ColumnAction(link: "/mail/domains/{$d->id}/show", iconName: LucideIcons::Eye))->tooltip('Accounts & DNS')->toArray(),
                 (new ColumnAction(link: route('admin.mail.domains.destroy', $d->id), emitName: ColumnAction::deleteButtonClickedEventName,
                     iconName: LucideIcons::Trash2, tailwindClasses: TailwindClasses::TextDanger))->tooltip('Delete domain and all its accounts')->toArray(),

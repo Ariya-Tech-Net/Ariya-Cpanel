@@ -28,7 +28,8 @@
       ],
       "tips": [
         "A red dot next to a service means it stopped. Open Services to restart it.",
-        "“Cloudflare DNS: Not connected” means DNS screens are disabled until you add a token in Panel settings."
+        "“Cloudflare DNS: Not connected” means DNS screens are disabled until you add a token in Panel settings.",
+        "The Server status card shows live CPU, memory and disk use and the uptime, refreshed every 15 seconds. A bar turns amber at 70% and red at 90%."
       ]
     },
     {
@@ -113,6 +114,21 @@
       "tips": [
         "Leave “Proxy through Cloudflare” off for mail-related names (mail., autoconfig.) and when you need Let's Encrypt to reach the server directly.",
         "The token is stored encrypted. To disconnect, tick “Remove the saved Cloudflare token” in Panel settings."
+      ]
+    },
+    {
+      "id": "mail-dns-check",
+      "title": "Checking email DNS from the domain list",
+      "image": "mail-domains.png",
+      "steps": [
+        "Open Email → Email domains. Next to each domain, the MX, SPF, DKIM and DMARC columns show the live DNS check.",
+        "OK means the record is published and correct. Wrong means a record exists but has a different value. Missing means there is no record. No key means the domain has no DKIM key yet.",
+        "When anything is not OK, the row shows Publish DNS. Press it to publish the correct records to Cloudflare. A missing DKIM key is generated first.",
+        "The columns update within a minute of publishing; open the domain for the full record table."
+      ],
+      "tips": [
+        "Publish DNS needs Cloudflare. Without a token the row shows Connect Cloudflare, which opens Panel settings.",
+        "A Wrong SPF usually means an older SPF record without this server's IP. Publishing replaces it."
       ]
     },
     {
@@ -203,6 +219,21 @@
       "tips": [
         "You cannot delete your own admin account."
       ]
+    },
+    {
+      "id": "action-logs",
+      "title": "Action logs",
+      "image": "activity-log.png",
+      "steps": [
+        "Open Server → Activity log. Every change made through the panel is listed with when, who, the action, its subject, the result and how long the server took.",
+        "Press an action's name (or the log icon) to open its log.",
+        "The log page shows who did it, when and from which IP, and every command the server ran for it with its exact output: nginx -t, systemctl, certbot, pm2 and Cloudflare changes.",
+        "A failed action shows the command that failed and the server's error message, which is the first thing to read when something did not work."
+      ],
+      "tips": [
+        "Read-only checks (status, certificate list, DNS lookups) are not logged; only changes are.",
+        "Use the search box on the Activity log to find every action for one domain or one pm2 app."
+      ]
     }
   ],
   "faq": [
@@ -237,6 +268,14 @@
     {
       "q": "The Node apps table says pm2 did not return a process list.",
       "a": "The panel uses the pm2 of the user it runs as. Run the deploy script again: it records where pm2 lives (PANEL_PM2_BIN and PANEL_PM2_HOME in the API .env)."
+    },
+    {
+      "q": "How do I update the panel?",
+      "a": "On the server, as the panel user, run bash server/update.sh in the panel folder. It pulls the new version, runs the root setup again when the root helper changed (it asks for your sudo password), then rebuilds and restarts the panel. The version is shown under Server information."
+    },
+    {
+      "q": "An action says the root helper on this server is out of date.",
+      "a": "The panel was updated but the root helper was not. Run sudo bash server/setup-root.sh (or bash server/update.sh --no-pull) on the server, then try again."
     }
   ]
 }

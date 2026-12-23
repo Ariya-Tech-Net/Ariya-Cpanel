@@ -73,6 +73,26 @@ class ServerRepository
         }
     }
 
+    /** Live CPU / memory / disk / load for the home status card (polled every few seconds). */
+    public function liveStatus(): array
+    {
+        if (config('panel.helper.mode') === 'fake') {
+            // Local development: steady demo figures, not the workstation's.
+            $gb = 1024 ** 3;
+
+            return [
+                'cpu' => ['percent' => 12.4, 'cores' => 8, 'load' => [0.62, 0.71, 0.66]],
+                'memory' => ['total' => 32 * $gb, 'used' => (int) (11.6 * $gb), 'available' => (int) (20.4 * $gb), 'percent' => 36.3],
+                'disk' => ['path' => '/', 'total' => 480 * $gb, 'used' => 171 * $gb, 'free' => 309 * $gb, 'percent' => 35.6],
+                'uptime' => 41 * 86400 + 5 * 3600,
+                'taken_at' => now()->toIso8601String(),
+            ];
+        }
+        $snap = (new ServerStatus(diskPath: '/'))->snapshot();
+
+        return array_intersect_key($snap, array_flip(['cpu', 'memory', 'disk', 'uptime', 'taken_at']));
+    }
+
     /** Everything the cPanel-style home screen shows, in one request. */
     public function home(): array
     {
@@ -95,14 +115,16 @@ class ServerRepository
             'server' => array_merge((new ServerStatus(diskPath: '/'))->snapshot(), [
                 'ip' => $this->settings->get('server_ip'),
                 'mail_host' => $this->settings->get('mail_host'),
+                'panel_version' => config('panel.version'),
             ], config('panel.helper.mode') === 'fake'
                 // Local development: show demo machine details, not the workstation's.
-                ? ['hostname' => 'demo-server', 'os' => 'Ubuntu 22.04.5 LTS', 'php' => '8.2.29']
+                ? ['hostname' => 'demo-server', 'os' => 'Ubuntu 22.04.5 LTS', 'php' => '8.2.29', 'ip' => '203.0.113.10', 'mail_host' => 'mail.demo-company.com']
                 : []),
             'services' => collect($status['services'] ?? [])->map(fn ($state, $name) => [
                 'name' => $name, 'label' => self::SERVICE_LABELS[$name] ?? $name, 'state' => $state,
             ])->values(),
-            'helper_error' => $status['error'] ?? null,
+            'helper_error' => $status['error'] ?? (($status['helper_version'] ?? 0) < config('panel.helper.version')
+                ? ServerHelper::outdated() : null),
             'counts' => [
                 'sites' => Site::count(),
                 'server_sites' => count($this->inventory->unmanaged()),
@@ -135,6 +157,33 @@ class ServerRepository
         $page->setCollection($page->getCollection()->map(fn ($l) => ActivityTable::row($l)));
 
         return $page;
+    }
+
+    /** One action's log: who, when, from where, and every command it ran with its output. */
+    public function activityPage(ActivityLog $log): DynamicShow
+    {
+        $pre = fn (?string $text) => '<pre style="white-space:pre-wrap;word-break:break-word;max-height:36rem;overflow:auto;'
+            . 'font-size:12px;line-height:1.55;margin:0">' . e($text) . '</pre>';
+
+        $logSection = KeyValueSection::make('Log', LucideIcons::Terminal)->addMany([
+            ShowField::html('Commands and output', $log->output
+                ? $pre($log->output)
+                : '<p style="margin:0;color:#6b7280">This action ran no server commands (or was logged before action logs existed).</p>')->colSpan(2),
+        ]);
+
+        // The log first: it is what you open this page for.
+        return DynamicShow::make($log->action, ($log->subject ?: 'No subject') . ' — ' . $log->created_at?->toDayDateTimeString(), LucideIcons::ScrollText)
+            ->actions([ShowAction::link('Back to the activity log', '/activity', LucideIcons::ArrowLeft)])
+            ->section($logSection)
+            ->section(KeyValueSection::make('Action', LucideIcons::History)->addMany(array_filter([
+                ShowField::badge('Result', $log->success ? 'OK' : 'Failed', $log->success ? BadgeColor::Green : BadgeColor::Red),
+                ShowField::text('Admin', $log->admin ? "{$log->admin->name} ({$log->admin->email})" : 'system'),
+                ShowField::dateTime('When', $log->created_at?->toDateTimeString()),
+                ShowField::text('From IP', $log->ip ?: '—'),
+                ShowField::text('Server time', ActivityTable::took($log->duration_ms)),
+                ShowField::text('Subject', $log->subject ?: '—'),
+                $log->details ? ShowField::html('Details', $pre($log->details))->colSpan(2) : null,
+            ])));
     }
 
     public function servicesPage(): DynamicShow

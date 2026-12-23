@@ -25,6 +25,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('auth/check-login-status', [AuthController::class, 'session'])->name('session');
         Route::get('dynamic-page', DynamicPageController::class)->name('dynamic-page');
         Route::get('home', HomeController::class)->name('home');
+        Route::get('server-status', [ServerController::class, 'status'])->name('server-status');
 
         // Sites
         Route::get('sites', [SiteController::class, 'index'])->name('sites.index');
