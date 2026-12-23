@@ -114,10 +114,24 @@ class MailDns
         }
 
         $report = [];
+        $zoneRecords = null;
         foreach ($this->expected($domain) as $r) {
             if (str_starts_with($r['value'], '(')) {
                 $report[] = "{$r['name']} {$r['type']}: skipped (no DKIM key yet)";
                 continue;
+            }
+            // A CNAME cannot sit beside an A/AAAA on the same name, and Cloudflare refuses it.
+            // These CNAMEs are optional conveniences (mail., autoconfig.): a host the owner
+            // already pointed somewhere is theirs, never replaced, and must not fail the
+            // publish of the records mail actually depends on.
+            if ($r['type'] === 'CNAME') {
+                $zoneRecords ??= $this->cloudflare->records($zone['id']);
+                $taken = collect($zoneRecords)->first(fn ($z) => in_array($z['type'], ['A', 'AAAA'], true)
+                    && strtolower($z['name']) === strtolower($r['name']));
+                if ($taken) {
+                    $report[] = "{$r['name']} CNAME: skipped (kept the existing {$taken['type']} record)";
+                    continue;
+                }
             }
             $payload = ['type' => $r['type'], 'name' => $r['name'], 'content' => $r['value'], 'ttl' => 1];
             if ($r['type'] === 'MX') {
@@ -126,7 +140,14 @@ class MailDns
             if ($r['type'] === 'CNAME') {
                 $payload['proxied'] = false; // mail clients need the real host, not the CDN
             }
-            $result = $this->cloudflare->upsert($zone['id'], $payload, $r['type'] === 'TXT' ? $r['prefix'] : null);
+            try {
+                $result = $this->cloudflare->upsert($zone['id'], $payload, $r['type'] === 'TXT' ? $r['prefix'] : null);
+            } catch (HelperException $e) {
+                if ($r['required']) {
+                    throw $e;
+                }
+                $result = 'skipped (' . $e->getMessage() . ')'; // optional: report it, keep going
+            }
             $report[] = "{$r['name']} {$r['type']}: {$result}";
         }
 
