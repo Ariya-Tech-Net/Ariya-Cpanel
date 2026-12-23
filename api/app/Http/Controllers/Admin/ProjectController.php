@@ -26,11 +26,11 @@ class ProjectController extends Controller
 
         return $request->validate([
             'name' => ['required', 'string', 'max:100', Rule::unique('projects', 'name')->ignore($project?->id)],
-            'folder' => ['nullable', 'string', 'max:500', 'regex:#^/[A-Za-z0-9._/-]*$#', 'not_regex:#(^|/)\.\.(/|$)#'],
+            'folder' => ['nullable', 'string', 'max:500', Rule::unique('projects', 'folder')->ignore($project?->id), 'regex:#^/[A-Za-z0-9._/-]*$#', 'not_regex:#(^|/)\.\.(/|$)#'],
             'site_ids' => 'array',
             'site_ids.*' => 'integer|exists:sites,id',
             'notes' => 'nullable|string|max:2000',
-        ], ['folder.regex' => 'The folder must be an absolute path, e.g. /var/www/sites/pay4me.', 'folder.not_regex' => 'The folder cannot contain "..".']);
+        ], ['folder.regex' => 'The folder must be an absolute path, e.g. /var/www/sites/pay4me.', 'folder.not_regex' => 'The folder cannot contain "..".', 'folder.unique' => 'Another project already has this folder.']);
     }
 
     public function store(Request $request): JsonResponse

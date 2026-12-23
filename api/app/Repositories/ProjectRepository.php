@@ -98,19 +98,27 @@ class ProjectRepository
     {
         $created = 0;
         $grouped = [];
-        $byName = [];
+        $byFolder = [];
         foreach ($this->scripts->list() as $s) {
             [$name, $folder] = $this->projectOf($s);
-            $project = Project::query()->firstOrCreate(['name' => $name], ['folder' => $folder]);
-            $created += (int) $project->wasRecentlyCreated;
-            if (! $project->folder) {
-                $project->update(['folder' => $folder]);
+            if (isset($byFolder[$folder])) {
+                continue;
             }
-            $byName[$name] = $project;
+            // The folder is the key: a renamed project keeps its folder and is found again.
+            $project = Project::query()->where('folder', $folder)->first()
+                ?? Project::query()->where('name', $name)->whereNull('folder')->first();
+            if ($project) {
+                $project->folder ??= $folder;
+                $project->save();
+            } else {
+                $project = Project::query()->create(['name' => $this->freeName($name, $folder), 'folder' => $folder]);
+                $created++;
+            }
+            $byFolder[$folder] = $project;
         }
         foreach (Site::query()->whereNull('project_id')->orderBy('domain')->get() as $site) {
             $s = $this->sites->deployScript($site);
-            if ($s && ($project = $byName[$this->projectOf($s)[0]] ?? null)) {
+            if ($s && ($project = $byFolder[$this->projectOf($s)[1]] ?? null)) {
                 $site->update(['project_id' => $project->id]);
                 $grouped[] = "{$site->domain} → {$project->name}";
             }
@@ -118,6 +126,20 @@ class ProjectRepository
         Activity::log('project.detect', null, true, "{$created} project(s) created\n" . implode("\n", $grouped));
 
         return ['created' => $created, 'grouped' => count($grouped)];
+    }
+
+    /** The folder's name, or — when another project already has it — the name with its parent folder. */
+    private function freeName(string $name, string $folder): string
+    {
+        $candidates = [$name, basename(dirname($folder)) . '-' . $name];
+        foreach ($candidates as $candidate) {
+            if (! Project::query()->where('name', $candidate)->exists()) {
+                return $candidate;
+            }
+        }
+        for ($i = 2; Project::query()->where('name', "{$name}-{$i}")->exists(); $i++);
+
+        return "{$name}-{$i}";
     }
 
     /** "pay4me/api" → ["pay4me", "/var/www/sites/pay4me"]; "otlub" → ["otlub", "/var/www/sites/otlub"]. */

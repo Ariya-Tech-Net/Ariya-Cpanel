@@ -61,4 +61,18 @@ class ProjectTest extends TestCase
         $page = $this->getJson('/api/admin/dynamic-page?path=/projects/' . $shop->id . '/show')->assertOk()->json('page.schema');
         $this->assertContains('Run all.sh (2)', array_column($page['actions'], 'label'));
     }
+
+    public function test_a_renamed_project_is_found_again_by_its_folder(): void
+    {
+        $this->postJson('/api/admin/projects/detect')->assertOk();
+        $shop = Project::query()->where('name', 'demo-shop')->first();
+        $this->putJson("/api/admin/projects/{$shop->id}", ['name' => 'Demo Shop', 'folder' => $shop->folder])->assertOk();
+
+        $this->postJson('/api/admin/projects/detect')->assertOk();
+
+        $this->assertSame(3, Project::query()->count());
+        $this->assertSame(1, Project::query()->where('folder', '/var/www/sites/demo-shop')->count());
+        $this->assertSame('Demo Shop', $shop->fresh()->name);
+        $this->postJson('/api/admin/projects', ['name' => 'copy', 'folder' => '/var/www/sites/demo-shop'])->assertStatus(422);
+    }
 }
