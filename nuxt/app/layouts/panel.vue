@@ -50,6 +50,7 @@ async function logout() {
       </button>
     </template>
 
+    <UpdateBanner />
     <slot />
   </DuiSidebar>
 </template>

@@ -159,6 +159,60 @@ class ServerRepository
         return $page;
     }
 
+    /** Updates screen: installed vs latest, what changed, automatic updates, last run's log. */
+    public function updatesPage(): DynamicShow
+    {
+        $updater = app(\App\Services\Updater::class);
+        $installed = $updater->installed();
+        $check = $updater->check();
+        $state = $updater->state();
+        $auto = $this->settings->get('auto_update', '1') === '1';
+        $running = $state['status'] === 'running';
+        $pre = fn (string $text) => '<pre style="white-space:pre-wrap;word-break:break-word;max-height:30rem;overflow:auto;font-size:12px;line-height:1.55;margin:0">' . e($text) . '</pre>';
+
+        $status = match (true) {
+            $running => ['Updating now…', BadgeColor::Amber],
+            (bool) $check['error'] => ['Cannot check', BadgeColor::Red],
+            $check['available'] => ["Version {$check['version']} available", BadgeColor::Blue],
+            default => ['Up to date', BadgeColor::Green],
+        };
+
+        $page = DynamicShow::make('Updates', 'Ariya cPanel ' . $installed['version'] . ($installed['commit'] ? " ({$installed['commit']})" : ''), LucideIcons::RefreshCw)
+            ->actions(array_values(array_filter([
+                $check['available'] && ! $running
+                    ? ShowAction::link('Update now to ' . $check['version'], route('admin.update.start'), LucideIcons::Download, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ShowAction::link('Check now', route('admin.update.check'), LucideIcons::RefreshCw, FormMethods::Post),
+                ShowAction::link($auto ? 'Turn automatic updates off' : 'Turn automatic updates on', route('admin.update.auto'),
+                    $auto ? LucideIcons::PowerOff : LucideIcons::Power, FormMethods::Post, $auto ? TailwindClasses::TextWarning : TailwindClasses::TextSuccess),
+            ])))
+            ->section(KeyValueSection::make('Version', LucideIcons::Package)->addMany(array_filter([
+                ShowField::badge('Status', $status[0], $status[1]),
+                ShowField::text('Installed', $installed['version']),
+                ShowField::text('Latest', $check['version'] ?? '—'),
+                ShowField::text('Last checked', $check['checked_at'] ? \Carbon\Carbon::parse($check['checked_at'])->diffForHumans() : '—'),
+                ShowField::badge('Automatic updates', $auto ? 'On — every night at 04:23' : 'Off', $auto ? BadgeColor::Green : BadgeColor::Gray),
+                ShowField::text('Last update', isset($state['finished_at'])
+                    ? ucfirst($state['status']) . ' ' . \Carbon\Carbon::parse($state['finished_at'])->diffForHumans() . " ({$state['from']} → {$state['to']})" : '—'),
+                $check['error'] ? ShowField::text('Problem', $check['error'])->colSpan(2) : null,
+                $check['helper_changed'] ? ShowField::text('Needs root afterwards',
+                    'This update changes the root helper. Everything else installs by itself; then run on the server: sudo bash '
+                    . $updater->root() . '/server/setup-root.sh')->colSpan(2) : null,
+            ])));
+
+        if ($check['changes']) {
+            $page->section(TableSection::make('What is new', LucideIcons::ListChecks, '')
+                ->columns([ShowColumn::make('commit', 'Commit'), ShowColumn::make('subject', 'Change')])
+                ->rows(array_map(fn ($c, $i) => ['id' => $i] + $c, $check['changes'], array_keys($check['changes'])))
+                ->sortableColumns([]));
+        }
+
+        $log = implode("\n", $updater->logTail(400));
+
+        return $page->section(KeyValueSection::make($running ? 'Update log (running…)' : 'Last update log', LucideIcons::Terminal)->addMany([
+            ShowField::html('Output', $log !== '' ? $pre($log) : '<p style="margin:0;color:#6b7280">No update has run yet.</p>')->colSpan(2),
+        ]));
+    }
+
     /** One action's log: who, when, from where, and every command it ran with its output. */
     public function activityPage(ActivityLog $log): DynamicShow
     {

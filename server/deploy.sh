@@ -93,5 +93,10 @@ pm2 describe cpanel-nuxt >/dev/null 2>&1 && pm2 delete cpanel-nuxt >/dev/null
 pm2 startOrReload ecosystem.config.cjs --update-env
 pm2 save >/dev/null
 
+# Laravel's scheduler (hourly update check, nightly automatic update) via this user's
+# crontab — no root needed. Idempotent: the line is identified by its marker.
+CRON="* * * * * cd $DIR/api && $(command -v php) artisan schedule:run >/dev/null 2>&1 # ariya-cpanel"
+( crontab -l 2>/dev/null | grep -v '# ariya-cpanel$' ; echo "$CRON" ) | crontab -
+
 curl -s -o /dev/null -w "api   %{http_code}\n" "https://api.$BASE/up" || true
 curl -s -o /dev/null -w "panel %{http_code}\n" "https://$BASE/login" || true

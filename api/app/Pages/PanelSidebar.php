@@ -29,6 +29,7 @@ class PanelSidebar
                 ),
                 SidebarItem::make('', 'Settings', LucideIcons::Settings)->children(
                     SidebarItem::make('/services', 'Services & pm2', LucideIcons::Server),
+                    SidebarItem::make('/updates', 'Updates', LucideIcons::RefreshCw),
                     SidebarItem::make('/activity', 'Activity log', LucideIcons::History),
                     SidebarItem::make('/admins', 'Admins', LucideIcons::Users),
                     SidebarItem::make('/settings', 'Panel settings', LucideIcons::Wrench),

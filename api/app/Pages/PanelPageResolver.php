@@ -90,6 +90,7 @@ class PanelPageResolver implements PageResolver
             'admins' => fn () => $this->table(new AdminTable, 'Admins', LucideIcons::Users),
             'admins/create' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm())),
             'admins/{id}/edit' => fn ($id) => ($a = Admin::find($id)) ? $this->page(DynamicPage::form(app(ServerRepository::class)->adminForm($a))) : null,
+            'updates' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->updatesPage())),
             'settings' => fn () => $this->page(DynamicPage::form(app(ServerRepository::class)->settingsForm())),
         ];
     }

@@ -26,6 +26,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('dynamic-page', DynamicPageController::class)->name('dynamic-page');
         Route::get('home', HomeController::class)->name('home');
         Route::get('server-status', [ServerController::class, 'status'])->name('server-status');
+        Route::get('update', [\App\Http\Controllers\Admin\UpdateController::class, 'status'])->name('update.status');
+        Route::post('update', [\App\Http\Controllers\Admin\UpdateController::class, 'start'])->name('update.start');
+        Route::post('update/check', [\App\Http\Controllers\Admin\UpdateController::class, 'check'])->name('update.check');
+        Route::post('update/auto', [\App\Http\Controllers\Admin\UpdateController::class, 'auto'])->name('update.auto');
 
         // Sites
         Route::get('sites', [SiteController::class, 'index'])->name('sites.index');

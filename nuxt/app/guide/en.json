@@ -207,6 +207,24 @@
       ]
     },
     {
+      "id": "updates",
+      "title": "Updating the panel",
+      "image": "/guide/updates.png",
+      "intro": "The panel checks GitHub for a new version every hour and updates itself. When a new version is out, a blue banner appears at the top of every page.",
+      "steps": [
+        "Click Update now in the banner, or open Settings → Updates and click Update now to <version>. What is new lists the changes first.",
+        "The update runs in the background: it downloads the new version, updates the database and rebuilds the panel. The banner shows its progress.",
+        "At the end the panel restarts for a few seconds. A green banner says Updated to <version>: click Reload.",
+        "With Automatic updates on (the default), new versions install by themselves every night at 04:23 server time. Turn automatic updates off on the Updates screen to update only by hand.",
+        "Every update, manual or automatic, is in the Activity log as panel.update or panel.auto-update, with its full log."
+      ],
+      "tips": [
+        "Check now asks GitHub straight away instead of waiting for the hourly check.",
+        "The × on the banner hides it for a day; the update is still waiting on the Updates screen.",
+        "If an update changes the root helper, the panel says so. Everything else still installs; then run sudo bash server/setup-root.sh on the server once."
+      ]
+    },
+    {
       "id": "admin",
       "title": "Admins, settings and the activity log",
       "image": "settings.png",
@@ -271,11 +289,15 @@
     },
     {
       "q": "How do I update the panel?",
-      "a": "On the server, as the panel user, run bash server/update.sh in the panel folder. It pulls the new version, runs the root setup again when the root helper changed (it asks for your sudo password), then rebuilds and restarts the panel. The version is shown under Server information."
+      "a": "Click Update now in the banner or on Settings → Updates; with automatic updates on it happens every night by itself. From a terminal you can still run bash server/update.sh as the panel user."
     },
     {
       "q": "An action says the root helper on this server is out of date.",
       "a": "The panel was updated but the root helper was not. Run sudo bash server/setup-root.sh (or bash server/update.sh --no-pull) on the server, then try again."
+    },
+    {
+      "q": "The Updates screen says the install is not a git checkout.",
+      "a": "Self-update needs the panel folder to be a clone of the GitHub repository. Install with git clone (see the README) and updates work from the panel."
     }
   ]
 }

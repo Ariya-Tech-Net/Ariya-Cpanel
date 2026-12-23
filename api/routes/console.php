@@ -21,3 +21,85 @@ Artisan::command('panel:dev-mail-db', function () {
     $db->table('virtual_aliases')->insert([['domain_id' => 1, 'source' => 'hello@example.com', 'destination' => 'info@example.com']]);
     $this->info("Created {$path}");
 })->purpose('Create a local SQLite copy of the mail schema (development only)');
+
+// ---- Updates --------------------------------------------------------------------
+// Hourly: is there a newer version on the git remote? (the banner reads this)
+Artisan::command('panel:check-update', function (App\Services\Updater $updater) {
+    $c = $updater->check(true);
+    $this->info($c['error'] ?? ($c['available'] ? "Update available: {$c['version']} ({$c['behind']} commit(s))" : 'Up to date.'));
+})->purpose('Check the git remote for a newer panel version');
+
+// Runs server/update.sh --auto (git pull + deploy). Started detached by the Update
+// button, or nightly with --auto when Updates → Automatic updates is on.
+Artisan::command('panel:update {--by=} {--auto}', function (App\Services\Updater $updater, App\Services\Settings $settings) {
+    if ($this->option('auto')) {
+        if ($settings->get('auto_update', '1') !== '1') {
+            return $this->info('Automatic updates are off.');
+        }
+        if (! $updater->check(true)['available']) {
+            return $this->info('Up to date.');
+        }
+        if ($updater->state()['status'] === 'running') {
+            return $this->info('An update is already running.');
+        }
+        $updater->writeState(['status' => 'running', 'started_at' => now()->toIso8601String(), 'from' => config('panel.version'), 'by' => null]);
+        file_put_contents($updater->logFile(), '');
+    }
+
+    // Loaded now: composer replaces vendor/ while the update runs.
+    class_exists(App\Models\ActivityLog::class);
+    class_exists(App\Services\Activity::class);
+    $by = $this->option('by') ? (int) $this->option('by') : null;
+    $state = $updater->state();
+    $state['pid'] = getmypid();
+    $updater->writeState($state);
+
+    $log = fopen($updater->logFile(), 'a');
+    $started = hrtime(true);
+    if ($updater->fake()) {
+        // Local development: a believable run, nothing is touched.
+        [$from, $to] = [config('panel.version'), $updater->demoNext()];
+        foreach (["▶ Ariya cPanel {$from}", "  3 new commit(s):", "    f3e9a21 Sites: bulk SSL renew", "    8c41d07 Email: per-account quota",
+            "    2b7e5f4 Faster DNS checks", "▶ Root helper is current.", "▶ Deploying…", "   INFO  Running migrations.", "api   200", "panel 200", "✔ Ariya cPanel {$to} (was {$from})"] as $line) {
+            fwrite($log, $line . "\n");
+            fflush($log);
+            usleep(400_000);
+        }
+        fclose($log);
+        $updater->writeState(['status' => 'succeeded', 'started_at' => $state['started_at'] ?? null, 'finished_at' => now()->toIso8601String(),
+            'from' => $from, 'to' => $to, 'by' => $by]);
+        App\Services\Activity::as($by);
+        App\Services\Activity::trace('server/update.sh --auto', true, (string) file_get_contents($updater->logFile()), 4400);
+        App\Services\Activity::log('panel.update', "{$from} → {$to}", true);
+
+        return $this->info('Simulated update done.');
+    }
+    $process = new Symfony\Component\Process\Process(['bash', $updater->root() . '/server/update.sh', '--auto'], $updater->root(), $updater->env());
+    $process->setTimeout(1800);
+    $ok = false;
+    try {
+        $process->run(function ($type, $chunk) use ($log) {
+            fwrite($log, $chunk);
+            fflush($log);
+        });
+        $ok = $process->isSuccessful();
+    } catch (Throwable $e) {
+        fwrite($log, "\n✘ " . $e->getMessage() . "\n");
+    }
+    fclose($log);
+
+    $to = trim((string) @file_get_contents($updater->root() . '/VERSION')) ?: '?';
+    $from = $state['from'] ?? '?';
+    $updater->writeState(['status' => $ok ? 'succeeded' : 'failed', 'started_at' => $state['started_at'] ?? null,
+        'finished_at' => now()->toIso8601String(), 'from' => $from, 'to' => $to, 'by' => $by]);
+    Illuminate\Support\Facades\Cache::forget('panel.update.check');
+
+    $output = (string) @file_get_contents($updater->logFile());
+    App\Services\Activity::as($by);
+    App\Services\Activity::trace('server/update.sh --auto', $ok, mb_substr($output, -60000), (int) ((hrtime(true) - $started) / 1e6));
+    App\Services\Activity::log($this->option('auto') ? 'panel.auto-update' : 'panel.update', "{$from} → {$to}", $ok);
+    $this->info($ok ? "Updated to {$to}." : 'Update failed — see the log.');
+})->purpose('Update the panel (git pull + deploy)');
+
+Illuminate\Support\Facades\Schedule::command('panel:check-update')->hourlyAt(17)->withoutOverlapping();
+Illuminate\Support\Facades\Schedule::command('panel:update --auto')->dailyAt('04:23')->withoutOverlapping(120);

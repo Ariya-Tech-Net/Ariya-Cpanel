@@ -89,7 +89,12 @@ Its login is in `/var/www/sites/cpanel/.first-admin`. Then open `https://BASE_DO
 
 ## Update
 
-As the panel user, in the panel folder:
+**From the panel:** it checks GitHub hourly and shows a banner when a new version is
+out; click **Update now** (or *Settings → Updates*). With *Automatic updates* on (the
+default) new versions install every night at 04:23. This needs the panel folder to be a
+`git clone` of this repository; `deploy.sh` adds the scheduler to the panel user's crontab.
+
+**From a terminal**, as the panel user, in the panel folder:
 
 ```bash
 bash server/update.sh            # git pull, root step if the helper changed (asks for sudo), deploy

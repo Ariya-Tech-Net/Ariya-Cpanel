@@ -18,6 +18,14 @@ class Activity
     /** @var array<int, array{command: string, ok: bool, output: string, ms: int}> */
     private static array $trace = [];
 
+    /** Who background work (the updater) acts for; null = the signed-in admin. */
+    private static ?int $actor = null;
+
+    public static function as(?int $adminId): void
+    {
+        self::$actor = $adminId;
+    }
+
     public static function trace(string $command, bool $ok, string $output, int $ms): void
     {
         self::$trace[] = ['command' => $command, 'ok' => $ok, 'output' => trim($output), 'ms' => $ms];
@@ -33,7 +41,7 @@ class Activity
             . '→ ' . ($s['ok'] ? 'ok' : 'FAILED') . ' in ' . $s['ms'] . ' ms')->implode("\n\n");
 
         return ActivityLog::query()->create([
-            'admin_id' => auth('sanctum')->id(),
+            'admin_id' => self::$actor ?? auth('sanctum')->id(),
             'action' => $action,
             'subject' => $subject ? mb_substr($subject, 0, 250) : null,
             'success' => $success,
