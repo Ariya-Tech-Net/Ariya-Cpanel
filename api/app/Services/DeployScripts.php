@@ -30,10 +30,13 @@ class DeployScripts
         }
         $self = realpath(dirname(base_path()));
         $found = [];
-        foreach ($this->roots() as $root) {
+        $roots = $this->projectRoots();
+        $rootPaths = array_map(fn ($r) => realpath($r), $roots);
+        foreach ($roots as $root) {
             foreach (glob(rtrim($root, '/') . '/*', GLOB_ONLYDIR) ?: [] as $project) {
-                if (realpath($project) === $self) {
-                    continue; // the panel updates itself (Updates screen)
+                if (realpath($project) === $self || in_array(realpath($project), $rootPaths, true)
+                    || in_array(basename($project), ['html', 'letsencrypt', 'phpmyadmin', 'roundcube', 'roundcubemail', 'cgi-bin', 'backups'], true)) {
+                    continue; // the panel updates itself (Updates screen); other roots are walked on their own
                 }
                 $scripts = is_file("{$project}/" . self::NAME)
                     ? ["{$project}/" . self::NAME]
