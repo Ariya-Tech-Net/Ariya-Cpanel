@@ -190,6 +190,7 @@
         "Click Deploy now to run it without a push."
       ],
       "tips": [
+        "Telegram tells the admins three times: when a push arrives and the deploy starts (project, server, branch, commit, who pushed), if it has to wait for another build, and when all.sh finishes or fails (with its last log lines).",
         "Only pushes with the right secret, to one of the listed branches, run anything. Other branches show as ignored on the hook's page.",
         "GitLab's Test → Push events button sends a real push, so it starts a deploy.",
         "On GitHub: Settings → Webhooks → Add webhook, Content type application/json, Just the push event. GitHub's ping shows as ping · ok.",

@@ -100,12 +100,14 @@ class DeployHooks
             $hook->forceFill(['pending' => false])->save();
             $hook->note($event, 'started', $message, $commit);
             Activity::log('hook.' . $event, $hook->project, true, (string) $message);
-            $this->tell($hook, "🚀 <b>{$hook->project}</b>: deploying (" . ($event === 'promote' ? 'promotion' : $event) . ')' . ($message ? "\n" . e($message) : ''));
+            $this->tell($hook, '🚀 <b>' . e($hook->project) . '</b> deploying on <b>' . e(self::host()) . '</b> (' . (['promote' => 'promotion', 'push' => 'push', 'manual' => 'Deploy now'][$event] ?? $event) . ')'
+                . ($message ? "\n" . e($message) : '') . ($commit ? "\n<code>" . substr($commit, 0, 8) . '</code>' : ''));
 
             return ['ok' => true, 'message' => 'deploy started', 'project' => $hook->project];
         } catch (HelperException $e) {
             $hook->forceFill(['pending' => true])->save();
             $hook->note($event, 'queued', 'Another build is running — it starts right after.', $commit);
+            $this->tell($hook, '⏳ <b>' . e($hook->project) . '</b> on <b>' . e(self::host()) . '</b>: push received, waiting for the build that is running now.');
 
             return ['ok' => true, 'message' => 'queued: another build is running'];
         }
@@ -164,6 +166,11 @@ class DeployHooks
         $p->run();
 
         return $p->isSuccessful() ? trim($p->getOutput()) : null;
+    }
+
+    public static function host(): string
+    {
+        return (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: gethostname());
     }
 
     private function tell(DeployHook $hook, string $html): void

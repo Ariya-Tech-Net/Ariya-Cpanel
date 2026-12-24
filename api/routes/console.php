@@ -241,8 +241,12 @@ Artisan::command('panel:run-scripts {--by=}', function (App\Services\DeployScrip
         App\Services\Activity::log('script.run', $script['project'], $r['ok'], $r['ok'] ? null : "exit code {$r['code']}");
         $this->info(($r['ok'] ? '✔ ' : '✘ ') . $script['project']);
         $tail = implode("\n", array_slice(explode("\n", trim($scripts->log($id, 20000))), -8));
-        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($r['ok'] ? '✅' : '❌') . ' <b>' . e($script['project']) . '/all.sh</b> '
-            . ($r['ok'] ? 'finished' : "failed (exit {$r['code']})") . ' in ' . round($r['ms'] / 1000) . " s\n<pre>" . e(mb_substr($tail, -1500)) . '</pre>');
+        $hook = App\Models\DeployHook::query()->where('script_id', $id)->first();
+        $from = $hook && $hook->last_at && $hook->last_at->gt(now()->subHours(2)) && $hook->last_status === 'started' && $hook->last_event !== 'manual'
+            ? "\n" . e(($hook->last_event === 'promote' ? '⬆️ ' : '📥 ') . ($hook->last_message ?? '')) . ($hook->last_commit ? ' <code>' . substr($hook->last_commit, 0, 8) . '</code>' : '') : '';
+        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($r['ok'] ? '✅' : '❌') . ' <b>' . e($script['project']) . '</b> '
+            . ($r['ok'] ? 'deployed' : "deploy failed (exit {$r['code']})") . ' on <b>' . e(App\Services\DeployHooks::host()) . '</b> in ' . round($r['ms'] / 1000) . ' s'
+            . $from . "\n<pre>" . e(mb_substr($tail, -1500)) . '</pre>');
     }
     $state['running'] = false;
     $scripts->writeState($state);
