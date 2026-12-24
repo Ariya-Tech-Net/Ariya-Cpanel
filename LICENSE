@@ -1,21 +1,65 @@
-MIT License
+Ariya Tech Non-Commercial License 1.0
 
-Copyright (c) 2026 Ariya Tech
+Copyright (c) 2026 Ariya Tech (https://ariya-tech.net). All rights reserved,
+except the permissions given below.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Permission
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+   Ariya Tech gives you, free of charge, a worldwide, non-exclusive permission
+   to use, copy, change and share this software and its documentation (the
+   "Software"), for non-commercial purposes only, under the conditions below.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Non-commercial purposes only
+
+   You may not use the Software for any commercial purpose without a written
+   commercial licence from Ariya Tech. Commercial purposes include, for example:
+
+   a. selling, renting, leasing or licensing the Software or a copy of it,
+      changed or not;
+   b. offering the Software, or a service built on it, to others for money
+      (hosting, a managed panel, a paid installation or support service);
+   c. including the Software, or part of it, in a product or service that is
+      sold or that earns money; and
+   d. using the Software in the operation of a business that is run for profit.
+
+   Personal use, study, research, teaching, and use by charities and other
+   non-profit organisations are non-commercial.
+
+3. Name, logo and credits
+
+   You may not remove, change or hide the names "Ariya Tech", "Ariya cPanel"
+   or "Ariya Panel", their logos, or the copyright and licence notices, and you
+   may not publish the Software, or a changed version, under another name or
+   brand, without written permission from Ariya Tech.
+
+   A changed version that you share must say clearly that it was changed, and
+   by whom. It may not suggest that Ariya Tech made or supports your changes.
+
+4. Sharing
+
+   Anyone you give a copy to, changed or not, must receive this licence with
+   it. They get the same permissions and conditions, and no more.
+
+5. No selling
+
+   Nobody may sell the Software or charge for a copy of it, changed or not,
+   without written permission from Ariya Tech.
+
+6. End of the permission
+
+   If you break any condition of this licence, your permission ends at once
+   and you must stop using and sharing the Software.
+
+7. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+   ARIYA TECH BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+   AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+8. Commercial licences and permissions
+
+   For a commercial licence, or permission to use the names or logos, contact
+   Ariya Tech through https://ariya-tech.net.

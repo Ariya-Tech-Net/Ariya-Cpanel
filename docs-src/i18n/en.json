@@ -1,0 +1,78 @@
+{
+  "title": "Ariya cPanel: a free control panel for your Linux server",
+  "description": "A free, cPanel-style control panel for one Ubuntu server: sites, SSL, DNS, email, push-to-deploy, backups with restore tests, PHP versions, server graphs and a Telegram bot. Free for non-commercial use.",
+  "og_description": "Sites, SSL, DNS, email, push-to-deploy, backups, PHP versions, server graphs and a Telegram bot. Free for non-commercial use.",
+  "nav_features": "Features", "nav_screens": "Screens", "nav_install": "Install", "nav_faq": "FAQ", "nav_follow": "Follow us",
+  "pill": "Free for non-commercial use",
+  "h1_before": "The control panel your", "h1_after": "server deserves",
+  "lead": "Ariya cPanel runs on your own Ubuntu server and handles sites, SSL, DNS, email, push-to-deploy, backups, PHP versions and monitoring from the browser or from Telegram.",
+  "cta_install": "Install it", "cta_github": "View on GitHub", "home_alt": "Ariya cPanel home screen",
+  "facts": [
+    ["One server, yours", "Runs next to your sites. Your data stays on your server; you don't pay per account."],
+    ["Safe by design", "Laravel never runs as root. One small helper checks every change and runs nginx -t first."],
+    ["Adopts what you have", "Imports your hand-written nginx sites and existing mail unchanged, one click each."],
+    ["In your pocket", "A Telegram bot shows status, deploys and alerts, and lets you approve sign-ins."]
+  ],
+  "features_h2": "Everything a busy server needs",
+  "features_sub": "Built for teams that ship Laravel APIs and Nuxt front ends, and it handles plain PHP and static sites too.",
+  "cards": [
+    ["Sites &amp; projects", "Static, PHP or a proxy to a Node port. Group a product's API and front end into one project, and clone straight from git."],
+    ["SSL &amp; DNS", "Let's Encrypt certificates in one click. Cloudflare zones, records and cache purge, and new sites get their A record on their own."],
+    ["Push to deploy", "A GitHub or GitLab webhook per project runs its deploy script on your branches, then promote from UAT to production in one click."],
+    ["Server graphs &amp; alerts", "CPU, memory, disk, load and traffic over 24 hours or 7 days. Telegram warns you when a limit is passed."],
+    ["App errors", "Every Laravel app's log is watched. New errors reach Telegram within a minute, grouped so a broken app can't flood the chat."],
+    ["PHP versions", "Install PHP 7.4 to 8.5 with every extension Laravel needs, and pick the version for each site."],
+    ["Backups that restore", "Nightly databases, .env files and uploads, copied to R2 or S3. Weekly restore tests prove they load."],
+    ["Email", "Domains, mailboxes and forwarders on Postfix + Dovecot, a live SPF, DKIM and DMARC check, and Roundcube webmail."],
+    ["Security", "fail2ban, open ports, SSH keys and sign-ins, system updates, two-factor sign-in, password-protected sites and FTP accounts."],
+    ["Services &amp; pm2", "Restart nginx, PHP-FPM or MySQL. See every pm2 app with its port, memory and logs, and run Laravel queue workers."],
+    ["Tools", "A cron manager, a .env editor with history, a log viewer, disk usage per project, and phpMyAdmin on pma.your-domain."],
+    ["Telegram bot", "Status, sites, certificates, deploys and updates from a chat, with confirmations. Every action is in the activity log."]
+  ],
+  "tour_h2": "Take a look",
+  "tour_sub": "Real screens with demo data. Every screen has a step-by-step page in the built-in user guide.",
+  "tour": [
+    ["project-page", "Projects", "A product's sites, deploy scripts and push-to-deploy hook on one page."],
+    ["metrics", "Server graphs", "CPU, memory, load and traffic over 24 hours or 7 days, with Telegram alerts."],
+    ["deploy-hooks", "Push to deploy", "GitHub or GitLab webhooks per project, with branch lists for UAT and production."],
+    ["php-versions", "PHP versions", "PHP 7.4 to 8.5 side by side, each with Laravel's extensions."],
+    ["app-errors", "App errors", "New errors from every Laravel app, grouped and sent to Telegram."],
+    ["certificates", "SSL", "Every certificate with its days left, plus issue and renew."],
+    ["backups", "Backups", "Nightly backups, off-site copies, one-click restore and restore tests."],
+    ["mail-domains", "Email", "Mail domains with a live MX, SPF, DKIM and DMARC check."],
+    ["firewall", "Security", "fail2ban, banned IPs and the ports open to the internet."],
+    ["telegram", "Telegram", "The bot: alerts, deploys and sign-in approvals in your chat."]
+  ],
+  "safe_h2": "How it stays safe",
+  "safe_sub": "A panel on your server shouldn't become the easiest way into it.",
+  "ticks": [
+    ["No root web app.", "The Laravel API runs as your normal user. Root work goes through one small Python helper that checks every argument."],
+    ["nginx is tested first.", "Every change runs <code>nginx -t</code>, and the old file comes back if the test fails."],
+    ["Encrypted traffic.", "Requests and responses between the browser and the API are encrypted, on top of HTTPS."],
+    ["Two-factor sign-in", "with an authenticator app, or approve each sign-in with a Telegram button."],
+    ["Everything is logged.", "Who did what, from which IP, with each server command's exact output."]
+  ],
+  "install_h2": "Install in four steps",
+  "install_sub": "On Ubuntu 22.04 or newer with nginx, PHP 8.2-FPM, MariaDB/MySQL, certbot, Python 3, and Node 20 with pnpm and pm2.",
+  "steps": [
+    ["Get the code as the user who will run the panel (not root)", ""],
+    ["Set your domain and details", "The panel is served on <code>BASE_DOMAIN</code> and its API on <code>api.BASE_DOMAIN</code>. Point both at the server."],
+    ["Run the root step once", "Sets up the database, the root helper and its sudoers line, the panel's certificate and the nginx sites."],
+    ["Build and start", "The first run creates the first admin. Its login is in <code>.first-admin</code>."]
+  ],
+  "copy": "Copy", "copied": "Copied",
+  "install_note": "<b>Good to know:</b> the panel is built on Ariya Tech's <a href=\"https://github.com/Ariya-Tech-Net/DynamicUI-PHP\">DynamicUI</a> packages, which are free under the same licence and install by themselves, with no account or token. After that, the panel updates itself from GitHub every night, or when you click <i>Update now</i>.",
+  "faq_h2": "Questions",
+  "faq": [
+    ["Is it really free?", "Yes, for non-commercial use. You host it on your own server, with no accounts or limits. You may use, study, change and share it, but you may not sell it, use it commercially, or change the Ariya Tech name or logo without written permission. For a commercial licence, contact <a href=\"https://ariya-tech.net\">Ariya Tech</a>."],
+    ["Will it break the sites already on my server?", "No. The panel only writes nginx files it owns. Your existing sites keep working, and you can import them one by one, unchanged. You can hand any of them back at any time."],
+    ["Can I run it without email?", "Yes. Set <code>PANEL_MAIL=false</code> and the email screens disappear. You can turn email on later."],
+    ["Does it work with Node apps?", "Yes. Nuxt, Next and other Node apps run under pm2 behind an nginx proxy site. The panel shows them, restarts them and reads their logs."],
+    ["How do updates work?", "The panel checks GitHub every hour and can install new versions every night by itself. The root helper is only reinstalled when it changed."],
+    ["Which systems are supported?", "Ubuntu 22.04 and 24.04, and Debian with the same packages. One panel manages the server it runs on."]
+  ],
+  "follow_h2": "Follow Ariya Tech",
+  "follow_sub": "News, new versions and tips for the panel. Follow us wherever you are.",
+  "footer_license": "Free for non-commercial use",
+  "footer_source": "Source on GitHub"
+}

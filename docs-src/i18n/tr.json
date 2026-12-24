@@ -1,0 +1,78 @@
+{
+  "title": "Ariya cPanel: Linux sunucunuz için ücretsiz kontrol paneli",
+  "description": "Tek bir Ubuntu sunucu için ücretsiz, cPanel tarzı kontrol paneli: siteler, SSL, DNS, e-posta, push ile dağıtım, geri yükleme testli yedekler, PHP sürümleri, sunucu grafikleri ve Telegram botu. Ticari olmayan kullanım için ücretsiz.",
+  "og_description": "Siteler, SSL, DNS, e-posta, push ile dağıtım, yedekler, PHP sürümleri, sunucu grafikleri ve Telegram botu. Ticari olmayan kullanım için ücretsiz.",
+  "nav_features": "Özellikler", "nav_screens": "Ekranlar", "nav_install": "Kurulum", "nav_faq": "SSS", "nav_follow": "Bizi takip edin",
+  "pill": "Ticari olmayan kullanım için ücretsiz",
+  "h1_before": "", "h1_after": "sunucunuzun hak ettiği kontrol paneli",
+  "lead": "Ariya cPanel kendi Ubuntu sunucunuzda çalışır; siteleri, SSL'i, DNS'i, e-postayı, push ile dağıtımı, yedekleri, PHP sürümlerini ve izlemeyi tarayıcıdan ya da Telegram'dan yönetir.",
+  "cta_install": "Hemen kurun", "cta_github": "GitHub'da görün", "home_alt": "Ariya cPanel ana ekranı",
+  "facts": [
+    ["Tek sunucu, sizin", "Sitelerinizin yanında çalışır. Verileriniz sunucunuzda kalır; hesap başına ödeme yapmazsınız."],
+    ["Tasarımdan güvenli", "Laravel asla root olarak çalışmaz. Küçük bir yardımcı her değişikliği denetler ve önce nginx -t çalıştırır."],
+    ["Elinizdekini benimser", "Elle yazılmış nginx sitelerinizi ve mevcut postanızı değiştirmeden, her biri tek tıkla içe aktarır."],
+    ["Cebinizde", "Bir Telegram botu durumu, dağıtımları ve uyarıları gösterir; girişleri onaylamanızı sağlar."]
+  ],
+  "features_h2": "Yoğun bir sunucunun ihtiyacı olan her şey",
+  "features_sub": "Laravel API'leri ve Nuxt ön yüzleri yayınlayan ekipler için yapıldı; düz PHP ve statik sitelerle de çalışır.",
+  "cards": [
+    ["Siteler ve projeler", "Statik, PHP ya da bir Node portuna vekil. Bir ürünün API'sini ve ön yüzünü tek projede toplayın, doğrudan git'ten klonlayın."],
+    ["SSL ve DNS", "Tek tıkla Let's Encrypt sertifikaları. Cloudflare bölgeleri, kayıtları ve önbellek temizleme; yeni siteler A kaydını kendiliğinden alır."],
+    ["Push ile dağıtım", "Proje başına bir GitHub veya GitLab webhook'u dallarınızda dağıtım betiğini çalıştırır; sonra tek tıkla UAT'den üretime terfi ettirin."],
+    ["Sunucu grafikleri ve uyarılar", "24 saat veya 7 günlük CPU, bellek, disk, yük ve trafik. Bir sınır aşılınca Telegram sizi uyarır."],
+    ["Uygulama hataları", "Her Laravel uygulamasının logu izlenir. Yeni hatalar bir dakika içinde Telegram'a ulaşır; bozuk bir uygulama sohbeti doldurmasın diye gruplanır."],
+    ["PHP sürümleri", "Laravel'in ihtiyaç duyduğu tüm eklentilerle PHP 7.4–8.5 kurun ve her site için sürümü seçin."],
+    ["Geri yüklenen yedekler", "Her gece veritabanları, .env dosyaları ve yüklemeler, R2 veya S3'e kopyalanır. Haftalık geri yükleme testleri çalıştıklarını kanıtlar."],
+    ["E-posta", "Postfix + Dovecot üzerinde alan adları, posta kutuları ve yönlendirmeler; canlı SPF, DKIM ve DMARC denetimi ve Roundcube web posta."],
+    ["Güvenlik", "fail2ban, açık portlar, SSH anahtarları ve girişleri, sistem güncellemeleri, iki adımlı giriş, parola korumalı siteler ve FTP hesapları."],
+    ["Servisler ve pm2", "nginx, PHP-FPM veya MySQL'i yeniden başlatın. Her pm2 uygulamasını portu, belleği ve loglarıyla görün; Laravel kuyruk işçilerini çalıştırın."],
+    ["Araçlar", "Cron yöneticisi, geçmişli .env düzenleyici, log görüntüleyici, proje başına disk kullanımı ve pma.alan-adiniz üzerinde phpMyAdmin."],
+    ["Telegram botu", "Durum, siteler, sertifikalar, dağıtımlar ve güncellemeler sohbetten, onaylarla. Her işlem etkinlik logunda."]
+  ],
+  "tour_h2": "Bir göz atın",
+  "tour_sub": "Demo verili gerçek ekranlar. Her ekranın yerleşik kılavuzda adım adım bir sayfası var.",
+  "tour": [
+    ["project-page", "Projeler", "Bir ürünün siteleri, dağıtım betikleri ve push ile dağıtım kancası tek sayfada."],
+    ["metrics", "Sunucu grafikleri", "24 saat veya 7 günlük CPU, bellek, yük ve trafik; Telegram uyarılarıyla."],
+    ["deploy-hooks", "Push ile dağıtım", "Proje başına GitHub veya GitLab webhook'ları; UAT ve üretim için dal listeleriyle."],
+    ["php-versions", "PHP sürümleri", "Yan yana PHP 7.4–8.5, her biri Laravel eklentileriyle."],
+    ["app-errors", "Uygulama hataları", "Her Laravel uygulamasından yeni hatalar, gruplanıp Telegram'a gönderilir."],
+    ["certificates", "SSL", "Kalan günleriyle her sertifika; alma ve yenileme."],
+    ["backups", "Yedekler", "Gece yedekleri, sunucu dışı kopyalar, tek tıkla geri yükleme ve geri yükleme testleri."],
+    ["mail-domains", "E-posta", "Canlı MX, SPF, DKIM ve DMARC denetimli posta alan adları."],
+    ["firewall", "Güvenlik", "fail2ban, engellenen IP'ler ve internete açık portlar."],
+    ["telegram", "Telegram", "Bot: uyarılar, dağıtımlar ve giriş onayları sohbetinizde."]
+  ],
+  "safe_h2": "Nasıl güvende kalır",
+  "safe_sub": "Sunucunuzdaki bir panel, ona girmenin en kolay yolu olmamalı.",
+  "ticks": [
+    ["Root web uygulaması yok.", "Laravel API normal kullanıcınızla çalışır. Root işleri, her girdiyi denetleyen küçük bir Python yardımcısından geçer."],
+    ["Önce nginx test edilir.", "Her değişiklik <code>nginx -t</code> çalıştırır; test başarısız olursa eski dosya geri gelir."],
+    ["Şifreli trafik.", "Tarayıcı ile API arasındaki istek ve yanıtlar HTTPS'in üstüne ayrıca şifrelenir."],
+    ["İki adımlı giriş", "doğrulayıcı uygulamayla ya da her girişi bir Telegram düğmesiyle onaylayarak."],
+    ["Her şey kaydedilir.", "Kim, neyi, hangi IP'den yaptı; sunucudaki her komutun tam çıktısıyla."]
+  ],
+  "install_h2": "Dört adımda kurulum",
+  "install_sub": "nginx, PHP 8.2-FPM, MariaDB/MySQL, certbot, Python 3 ve pnpm ile pm2'li Node 20 bulunan Ubuntu 22.04 veya üzerinde.",
+  "steps": [
+    ["Kodu paneli çalıştıracak kullanıcıyla alın (root değil)", ""],
+    ["Alan adınızı ve bilgilerinizi girin", "Panel <code>BASE_DOMAIN</code>, API'si <code>api.BASE_DOMAIN</code> üzerinde sunulur. İkisini de sunucuya yönlendirin."],
+    ["Root adımını bir kez çalıştırın", "Veritabanını, root yardımcısını ve sudoers satırını, panel sertifikasını ve nginx sitelerini kurar."],
+    ["Derleyin ve başlatın", "İlk çalıştırma ilk yöneticiyi oluşturur. Giriş bilgileri <code>.first-admin</code> dosyasındadır."]
+  ],
+  "copy": "Kopyala", "copied": "Kopyalandı",
+  "install_note": "<b>Bilmekte fayda var:</b> panel, Ariya Tech'in <a href=\"https://github.com/Ariya-Tech-Net/DynamicUI-PHP\">DynamicUI</a> paketleri üzerine kuruludur; bunlar aynı lisansla ücretsizdir ve hesap ya da token gerekmeden kendiliğinden kurulur. Sonrasında panel her gece veya <i>Şimdi güncelle</i>'ye tıkladığınızda kendini GitHub'dan günceller.",
+  "faq_h2": "Sorular",
+  "faq": [
+    ["Gerçekten ücretsiz mi?", "Evet, ticari olmayan kullanım için. Kendi sunucunuzda, hesap veya sınır olmadan barındırırsınız. Kullanabilir, inceleyebilir, değiştirebilir ve paylaşabilirsiniz; ancak yazılı izin olmadan satamaz, ticari olarak kullanamaz veya Ariya Tech adını ya da logosunu değiştiremezsiniz. Ticari lisans için <a href=\"https://ariya-tech.net\">Ariya Tech</a> ile iletişime geçin."],
+    ["Sunucumdaki mevcut siteleri bozar mı?", "Hayır. Panel yalnızca kendi nginx dosyalarını yazar. Mevcut siteleriniz çalışmaya devam eder; onları tek tek, değiştirmeden içe aktarabilir ve istediğiniz zaman geri verebilirsiniz."],
+    ["E-postasız çalıştırabilir miyim?", "Evet. <code>PANEL_MAIL=false</code> ayarlayın, e-posta ekranları kaybolur. E-postayı sonra açabilirsiniz."],
+    ["Node uygulamalarıyla çalışır mı?", "Evet. Nuxt, Next ve diğer Node uygulamaları bir nginx vekil sitesinin arkasında pm2 altında çalışır. Panel onları gösterir, yeniden başlatır ve loglarını okur."],
+    ["Güncellemeler nasıl çalışır?", "Panel her saat GitHub'ı denetler ve yeni sürümleri her gece kendisi kurabilir. Root yardımcısı yalnızca değiştiğinde yeniden kurulur."],
+    ["Hangi sistemler destekleniyor?", "Ubuntu 22.04 ve 24.04 ile aynı paketlere sahip Debian. Her panel üzerinde çalıştığı sunucuyu yönetir."]
+  ],
+  "follow_h2": "Ariya Tech'i takip edin",
+  "follow_sub": "Panel hakkında haberler, yeni sürümler ve ipuçları. Neredeyseniz bizi takip edin.",
+  "footer_license": "Ticari olmayan kullanım için ücretsiz",
+  "footer_source": "Kaynak kodu GitHub'da"
+}

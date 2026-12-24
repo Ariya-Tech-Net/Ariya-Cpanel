@@ -1,89 +1,69 @@
+<div dir="rtl">
+
 # Ariya cPanel
 
-A free, cPanel-style control panel for one Linux server. Manage websites, SSL certificates,
-DNS and email from the browser, plus the server's services and pm2 Node apps.
-It is built with **Laravel 11** (API) and **Nuxt 4** on Ariya Tech's **DynamicUI**, with
-encrypted request and response payloads.
+**العربية** · **[English](README.en.md)** · **[فارسی](README.fa.md)** · **[Türkçe](README.tr.md)**
 
-**Website:** https://ariya-tech-net.github.io/Ariya-Cpanel/
+لوحة تحكم بأسلوب cPanel لخادم Linux واحد، **مجانية للاستخدام غير التجاري**. أدِر المواقع وشهادات SSL
+وسجلات DNS والبريد الإلكتروني من المتصفح، إلى جانب خدمات الخادم وتطبيقات Node العاملة عبر pm2.
+مبنية بـ **Laravel 11** (الواجهة البرمجية) و**Nuxt 4** فوق مكتبة **DynamicUI** من Ariya Tech،
+مع تشفير الطلبات والردود.
 
-![Home screen](nuxt/public/guide/home.png)
+**الموقع:** https://c-panel.ariya-tech.net/
 
-## Features
+</div>
 
-- **Sites**: add a domain with aliases as static files, PHP (Laravel, WordPress…) or a
-  reverse proxy to a local port. The same form can also create the Cloudflare A record,
-  issue a Let's Encrypt certificate and enable email. Edit, disable, view recent nginx errors.
-- **Import existing sites**: take the hand-written nginx files already on the server under
-  the panel with one click per file, or *Import all*. Files are moved unchanged, checked
-  with `nginx -t`, rolled back on failure, editable in the panel, and can be handed back at any time.
-- **SSL certificates**: list, issue, renew, delete (a certificate still in use can't be deleted).
-- **DNS**: Cloudflare zones and records (needs an API token with Zone Read + DNS Edit).
-- **Email** on an existing Postfix/Dovecot virtual-mail database: domains (with a live
-  MX/SPF/DKIM/DMARC check per row and a *Publish DNS* button when one is wrong), accounts,
-  forwarders and catch-all, DKIM keys, the mail queue, and a *DNS records for email*
-  table that checks MX, SPF, DKIM and DMARC live and publishes them to Cloudflare.
-- **Services & pm2**: reload or restart nginx, PHP-FPM, MariaDB, Postfix, Dovecot and
-  more. List the pm2 apps with port, status, uptime, CPU and memory; restart, start,
-  stop, and read their logs.
-- **Projects**: group a product's sites, e.g. pay4me with its api and nuxt sites, on one
-  page with the project's deploy scripts. *Detect from server folders* makes one project
-  per folder that has an all.sh and groups the sites in it.
-- **Webmail**: *Install Roundcube* (system packages) and a webmail site on every
-  `mail.<domain>` with that name's own certificate; each mail domain is served as
-  `mail.<domain>` for IMAP/POP3/SMTP too.
-- **Mail service switch** (Panel settings): off stops Postfix/Dovecot/OpenDKIM,
-  removes Roundcube and disables the webmail sites; mail, accounts and databases
-  are kept, and on restores everything.
-- **Telegram bot**: status, sites, certificates (issue/renew), Node apps, services,
-  deploys and updates from a chat, with confirmations and alerts (expiring certificates,
-  failed services/apps, full disk, sign-ins). Settings → Telegram bot.
-- **Two-factor sign-in** (Settings → Your security): authenticator-app codes (TOTP) with
-  one-time recovery codes, and/or approving each sign-in with a Telegram button.
-- **Uptime monitoring**: every site checked each minute; Telegram alerts on down/up with
-  the HTTP code and response time; a 30-day uptime chart on each site page; `/uptime` in the bot.
-- **Backups**: every night, a dump of each project's MySQL databases (found from its
-  `.env` files) plus its `.env` files, uploads and `public_html`, kept N days in
-  `/var/backups/ariya-panel` and copied to Cloudflare R2 / S3 / B2. One-click restore
-  (with a safety copy first), a nightly Telegram report and `/backups` in the bot.
-- **phpMyAdmin** (Domains → phpMyAdmin): install it once (official release, SHA-256
-  checked, or reuse /var/www/phpmyadmin), then `pma.<domain>` for any domain the server
-  serves, each with its own certificate and a password gate in front of the MySQL sign-in.
-- **Tools**: a **cron** manager (plain-language schedules, pause/track jobs with their last
-  exit code and output, one switch to stop cron mail); Laravel **queue workers** under pm2;
-  a **.env editor** (secrets masked, a copy kept before every save, restore any of the last
-  20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
-  usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
-  per zone or with `/purge` in the bot.
-- **Server graphs and alerts**: CPU, memory, disk, load and traffic over 24 h / 7 days;
-  Telegram warns past your limits.
-- **App errors**: new errors from every Laravel app's log go to Telegram (grouped, never a flood).
-- **System updates**: security and other Ubuntu updates, installed from the panel.
-- **Restore tests**: backups are loaded into a throwaway database every week to prove they work.
-- **PHP versions**: install 7.4–8.5 with Laravel's extensions (Ondřej Surý's packages); each
-  site picks its version; set the command-line default.
-- **Password protection**: password files (`/etc/nginx/.htpasswd-<name>`) with their users; pick one per site,
-  or take it off again.
-- **FTP accounts**: Pure-FTPd virtual users, each locked into one folder, FTPS, fail2ban.
-- **Push to deploy**: a GitLab or GitHub webhook per project runs its `all.sh` on a push to
-  one of its branches (e.g. `develop` on UAT, `main,master` on production) (queued while another build runs); **promotion** sends the same signed request
-  to another panel, so UAT can deploy a project on production in one click.
-- **Databases**: every MySQL database with size, tables, users and the project using it;
-  create a database and its user.
-- **Security**: fail2ban jails and banned IPs (ban, unban, *Harden SSH jail*), the ports open
-  to the internet, the panel user's SSH keys (add, remove; never the last one), the SSH
-  sign-ins of the last 7 days, and a Telegram alert on sign-ins from a new IP.
-- **Git sites**: clone a repository into a new site (private ones with an encrypted
-  token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
-- **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*
-  (one at a time, live log, activity log).
-- **Action logs**: every change is in the activity log with who, when and from which IP,
-  and a log page showing each server command it ran (nginx -t, systemctl, certbot, pm2,
-  Cloudflare) with its exact output and timing.
-- A live **server status** card (CPU, memory, disk, uptime), admin accounts, a dark mode,
-  and a built-in **user guide** at `/guide`.
+![الشاشة الرئيسية](nuxt/public/guide/home.png)
 
-## How it works
+<div dir="rtl">
+
+## المزايا
+
+- **المواقع**: أضف نطاقاً مع أسمائه البديلة كملفات ثابتة، أو PHP (Laravel وWordPress…) أو وكيل عكسي
+  (reverse proxy) إلى منفذ محلي. النموذج نفسه يُنشئ سجل A في Cloudflare، ويصدر شهادة Let's Encrypt،
+  ويفعّل البريد. يمكنك التعديل والإيقاف وعرض آخر أخطاء nginx.
+- **استيراد المواقع الموجودة**: ضع ملفات nginx المكتوبة يدوياً تحت إدارة اللوحة بنقرة لكل ملف، أو *استيراد الكل*.
+  تُنقل الملفات دون تغيير، وتُفحص بـ `nginx -t`، ويُتراجع عنها عند الفشل، ويمكن تعديلها من اللوحة وإرجاعها في أي وقت.
+- **شهادات SSL**: عرض وإصدار وتجديد وحذف (لا تُحذف شهادة ما زالت مستخدمة).
+- **DNS**: مناطق وسجلات Cloudflare (يحتاج رمز API بصلاحيتي Zone Read وDNS Edit).
+- **البريد الإلكتروني** على قاعدة بريد افتراضي موجودة لـ Postfix/Dovecot: النطاقات (مع فحص مباشر لـ
+  MX/SPF/DKIM/DMARC في كل صف وزر *نشر DNS* عند وجود خطأ)، والحسابات، والتحويلات والعنوان الشامل،
+  ومفاتيح DKIM، وطابور البريد.
+- **الخدمات وpm2**: إعادة تحميل أو تشغيل nginx وPHP-FPM وMariaDB وPostfix وDovecot وغيرها،
+  وعرض تطبيقات pm2 بالمنفذ والحالة ومدة التشغيل والمعالج والذاكرة، وإعادة تشغيلها وقراءة سجلاتها.
+- **المشاريع**: اجمع مواقع المنتج الواحد (مثل pay4me بموقعي api وnuxt) في صفحة واحدة مع سكربتات النشر الخاصة به.
+- **البريد عبر الويب**: *تثبيت Roundcube* وموقع بريد ويب على كل `mail.<domain>` بشهادته الخاصة.
+- **مفتاح خدمة البريد** (إعدادات اللوحة): الإيقاف يوقف Postfix/Dovecot/OpenDKIM ويزيل Roundcube مع
+  الإبقاء على الرسائل والحسابات، والتشغيل يعيد كل شيء.
+- **بوت تيليجرام**: الحالة والمواقع والشهادات وتطبيقات Node والخدمات والنشر والتحديثات من المحادثة،
+  مع تأكيدات وتنبيهات (شهادات قاربت على الانتهاء، خدمات متوقفة، قرص ممتلئ، عمليات دخول).
+- **الدخول بخطوتين**: رموز تطبيق المصادقة (TOTP) مع رموز استرداد، و/أو الموافقة على كل دخول بزر في تيليجرام.
+- **مراقبة التوفر**: فحص كل موقع كل دقيقة، وتنبيه في تيليجرام عند التوقف والعودة، ورسم توفر لـ 30 يوماً.
+- **النسخ الاحتياطي**: كل ليلة نسخة من قواعد بيانات كل مشروع وملفات `.env` والمرفوعات و`public_html`،
+  تُحفظ N يوماً وتُنسخ إلى Cloudflare R2 / S3 / B2، مع استعادة بنقرة واحدة (بعد نسخة أمان) وتقرير ليلي.
+- **اختبار الاستعادة**: كل أسبوع تُحمَّل النسخ في قاعدة بيانات مؤقتة للتأكد من أنها تعمل فعلاً.
+- **phpMyAdmin**: ثبّته مرة واحدة، ثم `pma.<domain>` لأي نطاق مع شهادته وبوابة كلمة مرور.
+- **الأدوات**: مدير **cron**، و**عمّال الطوابير** لـ Laravel تحت pm2، و**محرر `.env`** (مع إخفاء الأسرار
+  وحفظ نسخة قبل كل تعديل)، و**عارض سجلات** nginx، و**استخدام القرص** لكل مشروع، و**مسح ذاكرة Cloudflare**.
+- **رسوم الخادم والتنبيهات**: المعالج والذاكرة والقرص والحمل وحركة الشبكة خلال 24 ساعة / 7 أيام، وتنبيه تيليجرام عند تجاوز حدودك.
+- **أخطاء التطبيقات**: الأخطاء الجديدة في سجل كل تطبيق Laravel تصل إلى تيليجرام (مجمّعة، دون إغراق).
+- **تحديثات النظام**: تحديثات أوبونتو الأمنية وغيرها، تُثبَّت من اللوحة.
+- **إصدارات PHP**: ثبّت من 7.4 إلى 8.5 مع إضافات Laravel، واختر الإصدار لكل موقع.
+- **الحماية بكلمة مرور**: ملفات كلمات المرور مع مستخدميها؛ اختر واحداً لكل موقع أو أزله.
+- **حسابات FTP**: مستخدمو Pure-FTPd، كل منهم محصور في مجلد واحد، مع FTPS وfail2ban.
+- **النشر عند الدفع (Push to deploy)**: Webhook من GitLab أو GitHub لكل مشروع يشغّل `all.sh` عند الدفع إلى
+  فروعه (مثل `develop` على UAT و`main,master` على الإنتاج)، و**الترقية** تنشر المشروع على خادم الإنتاج بنقرة من UAT.
+- **قواعد البيانات**: كل قاعدة MySQL بحجمها وجداولها ومستخدميها والمشروع الذي يستخدمها، وإنشاء قاعدة ومستخدم.
+- **الأمان**: سجون fail2ban والعناوين المحظورة، والمنافذ المفتوحة، ومفاتيح SSH، وعمليات دخول SSH لآخر 7 أيام،
+  وتنبيه عند الدخول من عنوان جديد.
+- **مواقع Git**: استنسخ مستودعاً إلى موقع جديد، واسحب آخر التحديثات من صفحة الموقع.
+- **سكربتات النشر**: كل `all.sh` في المشاريع مع *تشغيل* و*تشغيل الكل* (واحداً تلو الآخر، مع سجل مباشر).
+- **سجلات العمليات**: كل تغيير مسجل (من، ومتى، ومن أي عنوان IP)، مع كل أمر نُفّذ على الخادم ومخرجاته.
+- بطاقة **حالة الخادم** المباشرة، وحسابات المدراء، والوضع الداكن، و**دليل المستخدم** المدمج على `/guide`.
+
+## كيف تعمل
+
+</div>
 
 ```
 browser ──► nginx ──► Nuxt (pm2, 127.0.0.1:3120)           https://BASE_DOMAIN
@@ -94,37 +74,35 @@ browser ──► nginx ──► Nuxt (pm2, 127.0.0.1:3120)           https://B
                  nginx · certbot · OpenDKIM · systemctl · postqueue
 ```
 
-Laravel never runs as root. Every server change goes through one small root helper
-(`server/cpanel-helper`) that validates every argument. It only writes nginx files it
-owns (`sites-enabled/cpanel-*.conf`), refuses hostnames another file already serves, and
-runs `nginx -t` before every reload, restoring the previous file if the test fails.
-Imported configs are checked for directives that would let nginx (as root) write
-outside `/var/log/nginx` or read keys outside `/etc/letsencrypt`, `/etc/ssl` and `/etc/nginx`.
+<div dir="rtl">
 
-**Know the trade-off:** any process running as the panel user may call the helper through
-sudo. Run the panel under a user you trust with the server, as you would with cPanel.
+لا يعمل Laravel أبداً بصلاحيات root. كل تغيير على الخادم يمر عبر مساعد صغير واحد (`server/cpanel-helper`)
+يتحقق من كل مُدخل. لا يكتب إلا ملفات nginx التي يملكها، ويرفض الأسماء التي يخدمها ملف آخر، ويشغّل
+`nginx -t` قبل كل إعادة تحميل، ويعيد الملف السابق إذا فشل الاختبار.
 
-## Requirements
+**انتبه:** أي عملية تعمل بمستخدم اللوحة يمكنها استدعاء المساعد عبر sudo. شغّل اللوحة بمستخدم تثق به على الخادم،
+كما تفعل مع cPanel.
 
-- Ubuntu 22.04+ (or Debian) with **nginx**, **PHP 8.2-FPM** (pdo_mysql, mbstring, intl,
-  sodium, openssl, curl), **MariaDB/MySQL**, **certbot** and **Python 3**
-- **Node 20+**, **pnpm** and **pm2** for the panel user
-- For email (optional — set `PANEL_MAIL=false` in `server/panel.env` for a panel
-  without email): Postfix + Dovecot on the usual MySQL virtual-mail schema (`virtual_domains`,
-  `virtual_users`, `virtual_aliases` in a `mailserver` database) and OpenDKIM
-- DNS names `BASE_DOMAIN` and `api.BASE_DOMAIN` pointing at the server
-- **Access to the DynamicUI packages.** They are private Ariya Tech repositories
-  (`gitlab.com/ariya-projects/dynamicui/{php,nuxt}`). Ask Ariya Tech for access and put
-  the clone URLs with your credentials in `server/panel.env`.
+## المتطلبات
 
-## Install
+- أوبونتو 22.04 أو أحدث (أو Debian) مع **nginx** و**PHP 8.2-FPM** و**MariaDB/MySQL** و**certbot** و**Python 3**
+- **Node 20+** و**pnpm** و**pm2** لمستخدم اللوحة
+- للبريد (اختياري، ضع `PANEL_MAIL=false` في `server/panel.env` للوحة بدون بريد): Postfix + Dovecot على
+  قاعدة البريد الافتراضي المعتادة، وOpenDKIM
+- اسما DNS هما `BASE_DOMAIN` و`api.BASE_DOMAIN` يشيران إلى الخادم
+- حزم **DynamicUI** ([PHP](https://github.com/Ariya-Tech-Net/DynamicUI-PHP) و[Nuxt](https://github.com/Ariya-Tech-Net/DynamicUI-Nuxt))
+  مجانية بالترخيص نفسه وتُثبَّت تلقائياً، دون حساب أو رمز.
+
+## التثبيت
+
+</div>
 
 ```bash
 # 1. Get the code (as the user that will run the panel — not root)
 git clone https://github.com/Ariya-Tech-Net/Ariya-Cpanel.git /var/www/sites/cpanel
 cd /var/www/sites/cpanel
 
-# 2. Settings: domain, panel user, certbot email, DynamicUI credentials
+# 2. Settings: domain, panel user, certbot email
 cp server/panel.env.example server/panel.env
 nano server/panel.env
 
@@ -135,33 +113,35 @@ sudo bash server/setup-root.sh
 bash server/deploy.sh
 ```
 
-The first deploy creates the `.env` files, the payload-encryption keys and the first admin.
-Its login is in `/var/www/sites/cpanel/.first-admin`. Then open `https://BASE_DOMAIN`:
+<div dir="rtl">
 
-1. **Panel settings**: check the server IP and mail host, and paste a Cloudflare token for DNS.
-2. **All nginx sites → Import all** to take your existing sites under the panel.
+أول نشر يُنشئ ملفات `.env` ومفاتيح التشفير وأول مدير، وبيانات دخوله في `/var/www/sites/cpanel/.first-admin`.
+ثم افتح `https://BASE_DOMAIN`:
 
-## Update
+1. **إعدادات اللوحة**: تحقق من عنوان IP للخادم وخادم البريد، والصق رمز Cloudflare لإدارة DNS.
+2. **كل مواقع nginx ← استيراد الكل** لوضع مواقعك الحالية تحت إدارة اللوحة.
 
-**From the panel:** it checks GitHub hourly and shows a banner when a new version is
-out; click **Update now** (or *Settings → Updates*). With *Automatic updates* on (the
-default) new versions install every night at 04:23. This needs the panel folder to be a
-`git clone` of this repository; `deploy.sh` adds the scheduler to the panel user's crontab.
+## التحديث
 
-**From a terminal**, as the panel user, in the panel folder:
+**من اللوحة:** تتحقق كل ساعة من GitHub وتعرض شريطاً عند صدور إصدار جديد؛ انقر **حدّث الآن**. ومع تفعيل
+*التحديث التلقائي* (الافتراضي) تُثبَّت الإصدارات الجديدة كل ليلة الساعة 04:23.
+
+**من الطرفية**، بمستخدم اللوحة وفي مجلدها:
+
+</div>
 
 ```bash
 bash server/update.sh            # git pull, root step if the helper changed (asks for sudo), deploy
 bash server/update.sh --no-pull  # the files were already replaced (rsync, tarball)
 ```
 
-It refuses to pull over local changes, re-runs `setup-root.sh` only when the root helper
-changed (the panel also warns on the home screen when the helper is out of date),
-then migrates, rebuilds and reloads pm2. The version is shown under *Server information*.
+<div dir="rtl">
 
-## Local development
+## التطوير المحلي
 
-No server needed: the root helper is simulated and SQLite is used.
+لا حاجة إلى خادم: المساعد مُحاكى وتُستخدم SQLite.
+
+</div>
 
 ```bash
 cd api && cp .env.example .env
@@ -174,21 +154,27 @@ cd ../nuxt && cp .env.example .env
 pnpm install && pnpm dev
 ```
 
-For `composer install` and `pnpm install` to reach DynamicUI, give git your credentials,
-for example `git config --global url."https://<user>:<token>@gitlab.com/ariya-projects/dynamicui/".insteadOf "https://gitlab.com/ariya-projects/dynamicui/"`.
+<div dir="rtl">
 
-## Layout
+## بنية المجلدات
 
-| Path | What |
+| المسار | المحتوى |
 |------|------|
-| `api/` | Laravel API: controllers, DynamicUI page schemas, repositories |
-| `nuxt/` | Nuxt front end: login, home, guide; every other screen is rendered from the API's DynamicUI schemas |
-| `server/cpanel-helper` | the root helper (Python, no dependencies) |
-| `server/setup-root.sh` | one-time root setup |
-| `server/deploy.sh` | build, migrate and (re)start, as the panel user |
-| `server/update.sh` | pull + root step when needed + deploy |
-| `server/panel.env.example` | install settings |
+| `api/` | واجهة Laravel البرمجية: المتحكمات، ومخططات صفحات DynamicUI، والمستودعات |
+| `nuxt/` | واجهة Nuxt: الدخول والرئيسية والدليل؛ باقي الشاشات تُرسم من مخططات الواجهة البرمجية |
+| `server/cpanel-helper` | مساعد root (Python، دون اعتماديات) |
+| `server/setup-root.sh` | إعداد root لمرة واحدة |
+| `server/deploy.sh` | البناء والترحيل وإعادة التشغيل، بمستخدم اللوحة |
+| `server/update.sh` | السحب + خطوة root عند الحاجة + النشر |
+| `server/panel.env.example` | إعدادات التثبيت |
 
-## License
+## الترخيص
 
-[MIT](LICENSE) © Ariya Tech. The DynamicUI packages it depends on are licensed separately by Ariya Tech.
+مجانية **للاستخدام غير التجاري** بموجب [ترخيص Ariya Tech للاستخدام غير التجاري](LICENSE).
+يمكنك استخدامها ودراستها وتعديلها ومشاركتها لأغراض غير تجارية. لا يجوز لأحد بيعها أو استخدامها تجارياً
+أو إزالة اسم Ariya Tech / Ariya cPanel أو شعارهما أو تغييرهما دون إذن كتابي من Ariya Tech.
+للحصول على ترخيص تجاري تواصل مع [Ariya Tech](https://ariya-tech.net).
+
+© 2026 Ariya Tech. الترخيص نفسه يشمل حزم DynamicUI.
+
+</div>
