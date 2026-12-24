@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariya cPanel: a free control panel for your Linux server</title>
+<meta name="description" content="Free, open-source, cPanel-style control panel for one Ubuntu server: sites, SSL, DNS, email, push-to-deploy, backups with restore tests, PHP versions, server graphs and a Telegram bot.">
+<meta property="og:title" content="Ariya cPanel: a free control panel for your Linux server">
+<meta property="og:description" content="Sites, SSL, DNS, email, push-to-deploy, backups, PHP versions, server graphs and a Telegram bot. Free and open source.">
+<meta property="og:image" content="https://ariya-tech-net.github.io/Ariya-Cpanel/img/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#f7f8fc;--card:#fff;--ink:#0f172a;--muted:#5b6478;--line:#e5e8f0;--blue:#2563eb;--blue2:#1d4ed8;--green:#16a34a;--soft:#eef3ff;--code:#0b1220;--shadow:0 1px 2px rgba(15,23,42,.06),0 12px 32px -12px rgba(37,99,235,.18)}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1020;--card:#121a2e;--ink:#e8ecf6;--muted:#9aa5bd;--line:#223052;--soft:#16233f;--code:#060a14;--shadow:0 1px 2px rgba(0,0,0,.3),0 12px 32px -12px rgba(0,0,0,.6)}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(1.6) blur(10px);background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;color:var(--ink);font-size:18px}.brand:hover{text-decoration:none}
+.brand img{width:32px;height:32px}
+nav .links{display:flex;gap:22px;margin-left:auto;font-size:15px}nav .links a{color:var(--muted)}nav .links a:hover{color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:12px;font-weight:650;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);transition:transform .15s,box-shadow .15s}
+.btn:hover{text-decoration:none;transform:translateY(-1px);box-shadow:var(--shadow)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.primary:hover{background:var(--blue2)}
+.btn svg{width:18px;height:18px}
+header{padding:84px 0 40px;text-align:center;background:radial-gradient(1200px 500px at 50% -10%,color-mix(in srgb,var(--blue) 16%,transparent),transparent 70%)}
+.pill{display:inline-flex;gap:8px;align-items:center;padding:6px 14px;border-radius:99px;background:var(--soft);color:var(--blue);font-size:14px;font-weight:600}
+.pill i{width:8px;height:8px;border-radius:50%;background:#4ade80;display:inline-block}
+h1{font-size:clamp(36px,6vw,64px);line-height:1.05;letter-spacing:-.03em;margin:22px auto 18px;max-width:880px}
+h1 span{background:linear-gradient(90deg,var(--blue),#7c3aed);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:720px;margin:0 auto 30px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.shot{margin:56px auto 0;max-width:1100px;border-radius:16px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px -30px rgba(37,99,235,.45);background:var(--card)}
+.shot .bar{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line)}.shot .bar i{width:11px;height:11px;border-radius:50%;background:#e2e6ef}
+.shot img{display:block;width:100%;height:auto}
+section{padding:84px 0}
+h2{font-size:clamp(28px,4vw,40px);letter-spacing:-.02em;margin:0 0 12px;line-height:1.15}
+.sub{color:var(--muted);font-size:18px;max-width:700px;margin:0 0 40px}
+.center{text-align:center}.center .sub{margin-left:auto;margin-right:auto}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:-10px}
+.fact{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}.fact b{display:block;font-size:17px;margin-bottom:4px}.fact span{color:var(--muted);font-size:14.5px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:var(--shadow)}
+.card .ic{width:44px;height:44px;border-radius:12px;background:var(--soft);color:var(--blue);display:grid;place-items:center;margin-bottom:14px}
+.card .ic svg{width:22px;height:22px}
+.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--muted);font-size:15px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:24px}
+.tabs button{font:inherit;font-size:14.5px;font-weight:600;padding:9px 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.tour figcaption{text-align:center;color:var(--muted);margin-top:14px;font-size:15px}
+.how{display:grid;grid-template-columns:1.1fr 1fr;gap:40px;align-items:center}
+pre{background:var(--code);color:#d6e2ff;border-radius:14px;padding:20px 22px;overflow:auto;font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0;position:relative;border:1px solid #1c2a4a}
+pre .c{color:#7c8aa8}
+pre:has(.copy){padding-right:84px}.copy{position:absolute;top:10px;right:10px;font:600 12px system-ui;padding:6px 10px;border-radius:8px;border:1px solid #2a3a60;background:#16213a;color:#c7d4f5;cursor:pointer}
+ul.ticks{list-style:none;padding:0;margin:0}ul.ticks li{padding:7px 0 7px 30px;position:relative;color:var(--muted)}ul.ticks li b{color:var(--ink)}
+ul.ticks li:before{content:"";position:absolute;left:0;top:11px;width:18px;height:18px;border-radius:50%;background:var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/12px no-repeat}
+.steps{counter-reset:s;display:grid;gap:18px}
+.step{display:grid;grid-template-columns:44px 1fr;gap:16px;align-items:start}
+.step:before{counter-increment:s;content:counter(s);width:44px;height:44px;border-radius:12px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:750}
+.step h3{margin:6px 0 8px;font-size:17px}.step p{margin:0 0 10px;color:var(--muted)}
+.note{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px 18px;color:var(--muted);font-size:15px;margin-top:22px}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:12px}
+summary{cursor:pointer;font-weight:650;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:"+";float:right;color:var(--muted);font-weight:400}details[open] summary:after{content:"–"}
+details p{color:var(--muted);margin:10px 0 0}
+footer{border-top:1px solid var(--line);padding:40px 0;color:var(--muted);font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between}
+.social{display:flex;gap:8px}.social a{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted)}.social a:hover{color:var(--blue);border-color:var(--blue)}.social svg{width:17px;height:17px;fill:currentColor}
+@media (max-width:900px){.grid{grid-template-columns:1fr 1fr}.facts{grid-template-columns:1fr 1fr}.how{grid-template-columns:1fr}nav .links a.hide{display:none}}
+@media (max-width:600px){.grid,.facts{grid-template-columns:1fr}nav .links{gap:14px}header{padding-top:56px}section{padding:60px 0}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="favicon.svg" alt="">Ariya cPanel</a>
+  <div class="links">
+    <a href="#features" class="hide">Features</a><a href="#tour" class="hide">Screens</a><a href="#install">Install</a><a href="#faq" class="hide">FAQ</a>
+    <a href="https://github.com/Ariya-Tech-Net/Ariya-Cpanel">GitHub</a>
+  </div>
+</div></nav>
+
+<header><div class="wrap">
+  <span class="pill"><i></i> Free &amp; open source · MIT</span>
+  <h1>The control panel your <span>Laravel &amp; Nuxt</span> server deserves</h1>
+  <p class="lead">Ariya cPanel runs on your own Ubuntu server and handles sites, SSL, DNS, email, push-to-deploy, backups, PHP versions and monitoring from the browser or from Telegram.</p>
+  <div class="cta">
+    <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"/></svg>Install it</a>
+    <a class="btn" href="https://github.com/Ariya-Tech-Net/Ariya-Cpanel"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.3v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>View on GitHub</a>
+  </div>
+  <div class="shot"><div class="bar"><i></i><i></i><i></i></div><img src="img/home.webp" alt="Ariya cPanel home screen" width="1600" height="1075"></div>
+</div></header>
+
+<section style="padding-top:20px"><div class="wrap">
+  <div class="facts">
+    <div class="fact"><b>One server, yours</b><span>Runs next to your sites. Your data stays on your server; you don't pay per account.</span></div>
+    <div class="fact"><b>Safe by design</b><span>Laravel never runs as root. One small helper checks every change and runs nginx -t first.</span></div>
+    <div class="fact"><b>Adopts what you have</b><span>Imports your hand-written nginx sites and existing mail unchanged, one click each.</span></div>
+    <div class="fact"><b>In your pocket</b><span>A Telegram bot shows status, deploys and alerts, and lets you approve sign-ins.</span></div>
+  </div>
+</div></section>
+
+<section id="features" style="padding-top:40px"><div class="wrap">
+  <div class="center"><h2>Everything a busy server needs</h2><p class="sub">Built for teams that ship Laravel APIs and Nuxt front ends, and it handles plain PHP and static sites too.</p></div>
+  <div class="grid">
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></div><h3>Sites &amp; projects</h3><p>Static, PHP or a proxy to a Node port. Group a product's API and front end into one project, and clone straight from git.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>SSL &amp; DNS</h3><p>Let's Encrypt certificates in one click. Cloudflare zones, records and cache purge, and new sites get their A record on their own.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/></svg></div><h3>Push to deploy</h3><p>A GitHub or GitLab webhook per project runs its deploy script on your branches, then promote from UAT to production in one click.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg></div><h3>Server graphs &amp; alerts</h3><p>CPU, memory, disk, load and traffic over 24 hours or 7 days. Telegram warns you when a limit is passed.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4M9 9h6M9 13h6M9 17h4"/><rect x="4" y="4" width="16" height="18" rx="3"/></svg></div><h3>App errors</h3><p>Every Laravel app's log is watched. New errors reach Telegram within a minute, grouped so a broken app can't flood the chat.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div><h3>PHP versions</h3><p>Install PHP 7.4 to 8.5 with every extension Laravel needs, and pick the version for each site.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></div><h3>Backups that restore</h3><p>Nightly databases, .env files and uploads, copied to R2 or S3. Weekly restore tests prove they load.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></div><h3>Email</h3><p>Domains, mailboxes and forwarders on Postfix + Dovecot, a live SPF, DKIM and DMARC check, and Roundcube webmail.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div><h3>Security</h3><p>fail2ban, open ports, SSH keys and sign-ins, system updates, two-factor sign-in, password-protected sites and FTP accounts.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>Services &amp; pm2</h3><p>Restart nginx, PHP-FPM or MySQL. See every pm2 app with its port, memory and logs, and run Laravel queue workers.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div><h3>Tools</h3><p>A cron manager, a .env editor with history, a log viewer, disk usage per project, and phpMyAdmin on pma.your-domain.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></div><h3>Telegram bot</h3><p>Status, sites, certificates, deploys and updates from a chat, with confirmations. Every action is in the activity log.</p></div>
+  </div>
+</div></section>
+
+<section id="tour" style="background:var(--card);border-block:1px solid var(--line)"><div class="wrap tour">
+  <div class="center"><h2>Take a look</h2><p class="sub">Real screens with demo data. Every screen has a step-by-step page in the built-in user guide.</p></div>
+  <div class="tabs" role="tablist"></div>
+  <figure style="margin:0"><div class="shot" style="margin-top:0"><div class="bar"><i></i><i></i><i></i></div><img id="tourImg" src="img/project-page.webp" alt="" width="1600" height="1075"></div><figcaption id="tourCap"></figcaption></figure>
+</div></section>
+
+<section><div class="wrap how">
+  <div>
+    <h2>How it stays safe</h2>
+    <p class="sub" style="margin-bottom:24px">A panel on your server shouldn't become the easiest way into it.</p>
+    <ul class="ticks">
+      <li><b>No root web app.</b> The Laravel API runs as your normal user. Root work goes through one small Python helper that checks every argument.</li>
+      <li><b>nginx is tested first.</b> Every change runs <code>nginx -t</code>, and the old file comes back if the test fails.</li>
+      <li><b>Encrypted traffic.</b> Requests and responses between the browser and the API are encrypted, on top of HTTPS.</li>
+      <li><b>Two-factor sign-in</b> with an authenticator app, or approve each sign-in with a Telegram button.</li>
+      <li><b>Everything is logged.</b> Who did what, from which IP, with each server command's exact output.</li>
+    </ul>
+  </div>
+<pre>browser ──► nginx ──► Nuxt (pm2, 127.0.0.1)
+                 └──► Laravel API (PHP-FPM, your user)
+                          │  sudo -n  (one sudoers line)
+                          ▼
+             /usr/local/sbin/cpanel-helper  (root)
+   nginx · certbot · apt · systemctl · mysql · pm2</pre>
+</div></section>
+
+<section id="install" style="background:var(--card);border-block:1px solid var(--line)"><div class="wrap" style="max-width:860px">
+  <h2>Install in four steps</h2>
+  <p class="sub">On Ubuntu 22.04 or newer with nginx, PHP 8.2-FPM, MariaDB/MySQL, certbot, Python 3, and Node 20 with pnpm and pm2.</p>
+  <div class="steps">
+    <div class="step"><div><h3>Get the code as the user who will run the panel (not root)</h3>
+<pre><button class="copy">Copy</button>git clone https://github.com/Ariya-Tech-Net/Ariya-Cpanel.git /var/www/sites/cpanel
+cd /var/www/sites/cpanel</pre></div></div>
+    <div class="step"><div><h3>Set your domain and details</h3><p>The panel is served on <code>BASE_DOMAIN</code> and its API on <code>api.BASE_DOMAIN</code>. Point both at the server.</p>
+<pre><button class="copy">Copy</button>cp server/panel.env.example server/panel.env
+nano server/panel.env</pre></div></div>
+    <div class="step"><div><h3>Run the root step once</h3><p>Sets up the database, the root helper and its sudoers line, the panel's certificate and the nginx sites.</p>
+<pre><button class="copy">Copy</button>sudo bash server/setup-root.sh</pre></div></div>
+    <div class="step"><div><h3>Build and start</h3><p>The first run creates the first admin. Its login is in <code>.first-admin</code>.</p>
+<pre><button class="copy">Copy</button>bash server/deploy.sh</pre></div></div>
+  </div>
+  <div class="note"><b>Good to know:</b> the panel is built on Ariya Tech's DynamicUI packages, which are private for now. <a href="https://github.com/Ariya-Tech-Net/Ariya-Cpanel/issues">Ask for access</a> and put the credentials in <code>server/panel.env</code>. After that, the panel updates itself from GitHub every night, or when you click <i>Update now</i>.</div>
+</div></section>
+
+<section id="faq"><div class="wrap" style="max-width:860px">
+  <h2 class="center" style="margin-bottom:30px">Questions</h2>
+  <details><summary>Is it really free?</summary><p>Yes. It's open source under the MIT license. You host it on your own server, with no accounts or limits.</p></details>
+  <details><summary>Will it break the sites already on my server?</summary><p>No. The panel only writes nginx files it owns. Your existing sites keep working, and you can import them one by one, unchanged. You can hand any of them back at any time.</p></details>
+  <details><summary>Can I run it without email?</summary><p>Yes. Set <code>PANEL_MAIL=false</code> and the email screens disappear. You can turn email on later.</p></details>
+  <details><summary>Does it work with Node apps?</summary><p>Yes. Nuxt, Next and other Node apps run under pm2 behind an nginx proxy site. The panel shows them, restarts them and reads their logs.</p></details>
+  <details><summary>How do updates work?</summary><p>The panel checks GitHub every hour and can install new versions every night by itself. The root helper is only reinstalled when it changed.</p></details>
+  <details><summary>Which systems are supported?</summary><p>Ubuntu 22.04 and 24.04, and Debian with the same packages. One panel manages the server it runs on.</p></details>
+</div></section>
+
+<footer><div class="wrap">
+  <div>© 2026 <a href="https://ariya-tech.net">Ariya Tech</a> · MIT license · <a href="https://github.com/Ariya-Tech-Net/Ariya-Cpanel">Source on GitHub</a></div>
+  <div class="social">
+    <a href="https://github.com/Ariya-Tech-Net" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.3v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
+    <a href="https://facebook.com/AriyaTech" aria-label="Facebook" title="Facebook"><svg viewBox="0 0 24 24"><path d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12"/></svg></a>
+    <a href="https://x.com/AriyaTechNet" aria-label="X" title="X"><svg viewBox="0 0 24 24"><path d="M18.9 1.2h3.7l-8 9.2L24 22.8h-7.4l-5.8-7.6-6.6 7.6H.5L9 13 0 1.2h7.6l5.2 6.9zm-1.3 19.4h2L6.5 3.2H4.3z"/></svg></a>
+    <a href="https://instagram.com/ariya_tech_net" aria-label="Instagram" title="Instagram"><svg viewBox="0 0 24 24"><path d="M12 2.2c3.2 0 3.6 0 4.8.1 3.3.1 4.8 1.7 4.9 4.9.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 3.2-1.7 4.8-4.9 4.9-1.3.1-1.6.1-4.8.1s-3.6 0-4.8-.1c-3.3-.1-4.8-1.7-4.9-4.9C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8C2.4 3.9 3.9 2.4 7.2 2.3 8.4 2.2 8.8 2.2 12 2.2M12 0C8.7 0 8.3 0 7.1.1 2.7.3.3 2.7.1 7.1 0 8.3 0 8.7 0 12s0 3.7.1 4.9c.2 4.4 2.6 6.8 7 7 1.2.1 1.6.1 4.9.1s3.7 0 4.9-.1c4.4-.2 6.8-2.6 7-7 .1-1.2.1-1.6.1-4.9s0-3.7-.1-4.9c-.2-4.4-2.6-6.8-7-7C15.7 0 15.3 0 12 0m0 5.8a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4M12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8m6.4-11.8a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9"/></svg></a>
+    <a href="https://www.linkedin.com/company/ariya-tech/" aria-label="LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24"><path d="M20.4 20.5h-3.6v-5.6c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9v5.7H9.4V9h3.4v1.6c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5zM5.3 7.4a2.1 2.1 0 1 1 0-4.1 2.1 2.1 0 0 1 0 4.1M7.1 20.5H3.6V9h3.5zM22.2 0H1.8C.8 0 0 .8 0 1.7v20.6c0 .9.8 1.7 1.8 1.7h20.4c1 0 1.8-.8 1.8-1.7V1.7C24 .8 23.2 0 22.2 0"/></svg></a>
+    <a href="https://tiktok.com/@AriyaTech_Net" aria-label="TikTok" title="TikTok"><svg viewBox="0 0 24 24"><path d="M12.5 0h3.9c.3 2 1.1 3.7 3.4 4.8 1 .5 2.1.6 3.2.6v4a10 10 0 0 1-5.7-1.8v8.2c0 5.4-5.5 9.6-10.7 7.5A7.6 7.6 0 0 1 9.2 8.8v4.1a3.5 3.5 0 1 0 3.3 3.5z"/></svg></a>
+  </div>
+</div></footer>
+
+<script>
+const tour=[["project-page","Projects","A product's sites, deploy scripts and push-to-deploy hook on one page."],
+["metrics","Server graphs","CPU, memory, load and traffic over 24 hours or 7 days, with Telegram alerts."],
+["deploy-hooks","Push to deploy","GitHub or GitLab webhooks per project, with branch lists for UAT and production."],
+["php-versions","PHP versions","PHP 7.4 to 8.5 side by side, each with Laravel's extensions."],
+["app-errors","App errors","New errors from every Laravel app, grouped and sent to Telegram."],
+["certificates","SSL","Every certificate with its days left, plus issue and renew."],
+["backups","Backups","Nightly backups, off-site copies, one-click restore and restore tests."],
+["mail-domains","Email","Mail domains with a live MX, SPF, DKIM and DMARC check."],
+["firewall","Security","fail2ban, banned IPs and the ports open to the internet."],
+["telegram","Telegram","The bot: alerts, deploys and sign-in approvals in your chat."]];
+const tabs=document.querySelector(".tabs"),img=document.getElementById("tourImg"),cap=document.getElementById("tourCap");
+tour.forEach(([f,l,c],i)=>{const b=document.createElement("button");b.textContent=l;b.setAttribute("role","tab");b.onclick=()=>{tabs.querySelectorAll("button").forEach(x=>x.setAttribute("aria-selected","false"));b.setAttribute("aria-selected","true");img.src="img/"+f+".webp";img.alt=l;cap.textContent=c};tabs.appendChild(b);if(!i)b.click()});
+tour.forEach(([f])=>{const p=new Image();p.src="img/"+f+".webp"});
+document.querySelectorAll(".copy").forEach(b=>b.onclick=()=>{const t=b.parentElement.innerText.replace(/^Copy\n?/,"").replace(/^Copied\n?/,"");navigator.clipboard.writeText(t.trim());b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)});
+</script>
+</body>
+</html>

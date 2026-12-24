@@ -226,7 +226,8 @@ class ServerRepository
                     ShowColumn::actions(),
                 ])
                 ->rows($rows)
-                ->sortableColumns([]));
+                ->sortableColumns([]))
+            ->refreshInterval($state['running'] ? 4 : null);
     }
 
     /** One deploy script: its content and the output of its last run. */
@@ -246,7 +247,8 @@ class ServerRepository
                 ShowAction::link('Refresh', "/deploy-scripts/{$id}", LucideIcons::RefreshCw),
                 ShowAction::link('All deploy scripts', '/deploy-scripts', LucideIcons::ArrowLeft),
             ])))
-            ->section(KeyValueSection::make(($r['status'] ?? '') === 'running' ? 'Log (running… refresh to follow)' : 'Last run log', LucideIcons::Terminal)->addMany(array_filter([
+            ->refreshInterval(in_array($r['status'] ?? '', ['running', 'queued'], true) ? 3 : null)
+            ->section(KeyValueSection::make(($r['status'] ?? '') === 'running' ? 'Log (running… updates by itself)' : (($r['status'] ?? '') === 'queued' ? 'Waiting for the build before it' : 'Last run log'), LucideIcons::Terminal)->addMany(array_filter([
                 $r && isset($r['finished_at']) ? ShowField::badge('Result', $r['status'] === 'succeeded' ? 'OK' : 'Failed', $r['status'] === 'succeeded' ? BadgeColor::Green : BadgeColor::Red) : null,
                 $r && isset($r['finished_at']) ? ShowField::text('Finished', \Carbon\Carbon::parse($r['finished_at'])->diffForHumans() . (isset($r['ms']) ? ' — took ' . ActivityTable::took($r['ms']) : '')) : null,
                 ShowField::html('Output', $log !== '' ? $pre($log) : '<p style="margin:0;color:#6b7280">Not run from the panel yet.</p>')->colSpan(2),

@@ -27,7 +27,7 @@ class DeployScriptController extends Controller
 
     public function runAll(Request $request): JsonResponse
     {
-        $all = $this->scripts->list();
+        $all = \App\Repositories\ProjectRepository::withoutCovered($this->scripts->list());
         abort_if(! $all, 422, 'No all.sh scripts were found.');
         $this->scripts->start(array_column($all, 'id'), $request->user()?->id);
         Activity::log('script.start-all', count($all) . ' scripts');

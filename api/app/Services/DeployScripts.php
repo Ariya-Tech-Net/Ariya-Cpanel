@@ -38,9 +38,8 @@ class DeployScripts
                     || in_array(basename($project), ['html', 'letsencrypt', 'phpmyadmin', 'roundcube', 'roundcubemail', 'cgi-bin', 'backups'], true)) {
                     continue; // the panel updates itself (Updates screen); other roots are walked on their own
                 }
-                $scripts = is_file("{$project}/" . self::NAME)
-                    ? ["{$project}/" . self::NAME]
-                    : (glob("{$project}/*/" . self::NAME) ?: []);
+                // The project's own all.sh (often runs its parts in turn) and each part's (api/, nuxt/ …).
+                $scripts = [...(is_file("{$project}/" . self::NAME) ? ["{$project}/" . self::NAME] : []), ...(glob("{$project}/*/" . self::NAME) ?: [])];
                 foreach ($scripts as $script) {
                     $real = realpath($script);
                     if (! $real || isset($found[$real])) {
@@ -198,7 +197,17 @@ class DeployScripts
         }
         $size = filesize($file);
 
-        return ($size > $maxBytes ? "…\n" : '') . (string) file_get_contents($file, false, null, max(0, $size - $maxBytes));
+        return ($size > $maxBytes ? "…\n" : '') . self::plain((string) file_get_contents($file, false, null, max(0, $size - $maxBytes)));
+    }
+
+    /** Terminal output without colour codes, cursor moves and progress-bar redraws. */
+    public static function plain(string $text): string
+    {
+        $text = preg_replace('/\e\[[0-9;?]*[ -\/]*[@-~]|\e\][^\a\e]*(?:\a|\e\\\\)|\e[()][A-Za-z0-9]|\e[=>78]/', '', $text);
+        // A line redrawn with \r (progress bars) keeps only its last state.
+        $text = preg_replace('/^[^\n]*\r(?!\n)/m', '', str_replace("\r\n", "\n", $text));
+
+        return preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', '', $text);
     }
 
     public function env(): array
@@ -208,7 +217,7 @@ class DeployScripts
 
         return ['HOME' => $home, 'PM2_HOME' => (string) config('panel.pm2.home'), 'PNPM_HOME' => "{$home}/.local/share/pnpm",
             'PATH' => ($bin !== '.' ? "{$bin}:" : '') . "{$home}/.local/share/pnpm:{$home}/.config/composer/vendor/bin:/usr/local/bin:/usr/bin:/bin",
-            'LANG' => 'C.UTF-8', 'CI' => '1'];
+            'LANG' => 'C.UTF-8', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'];
     }
 
     public function logFile(string $id): string

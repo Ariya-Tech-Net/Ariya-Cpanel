@@ -94,4 +94,12 @@ class HealthTest extends TestCase
         $this->assertStringContainsString('42 tables', $this->text('/backups'));
         $this->postJson('/api/admin/backups/verify?file=../etc/passwd')->assertStatus(422);
     }
+
+    public function test_deploy_logs_and_nested_scripts(): void
+    {
+        $this->assertSame("  laravel/tinker .. DONE\nprogress 100%\n", \App\Services\DeployScripts::plain("  laravel/tinker \e[90m.\e[39m\e[90m.\e[39m \e[32;1mDONE\e[39;22m\nprogress 10%\rprogress 100%\n"));
+        $list = [['id' => 'a', 'project' => 'one-post', 'dir' => '/var/www/one-post'], ['id' => 'b', 'project' => 'one-post/api', 'dir' => '/var/www/one-post/api'],
+            ['id' => 'c', 'project' => 'one-post/nuxt', 'dir' => '/var/www/one-post/nuxt'], ['id' => 'd', 'project' => 'pay4me/api', 'dir' => '/var/www/pay4me/api']];
+        $this->assertSame(['a', 'd'], array_column(\App\Repositories\ProjectRepository::withoutCovered($list), 'id'));
+    }
 }

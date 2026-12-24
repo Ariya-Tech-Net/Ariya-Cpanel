@@ -5,6 +5,8 @@ DNS and email from the browser, plus the server's services and pm2 Node apps.
 It is built with **Laravel 11** (API) and **Nuxt 4** on Ariya Tech's **DynamicUI**, with
 encrypted request and response payloads.
 
+**Website:** https://ariya-tech-net.github.io/Ariya-Cpanel/
+
 ![Home screen](nuxt/public/guide/home.png)
 
 ## Features

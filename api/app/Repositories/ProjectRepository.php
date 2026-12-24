@@ -143,6 +143,14 @@ class ProjectRepository
     }
 
     /** "pay4me/api" → ["pay4me", "/var/www/sites/pay4me"]; "otlub" → ["otlub", "/var/www/sites/otlub"]. */
+    /** A folder's own all.sh runs its parts itself (one-post/all.sh → api/all.sh, nuxt/all.sh): don't run those twice. */
+    public static function withoutCovered(array $list): array
+    {
+        $tops = array_column(array_filter($list, fn ($s) => ! str_contains($s['project'], '/')), 'dir');
+
+        return array_values(array_filter($list, fn ($s) => ! collect($tops)->contains(fn ($d) => $d !== $s['dir'] && str_starts_with($s['dir'] . '/', $d . '/'))));
+    }
+
     private function projectOf(array $script): array
     {
         $nested = str_contains($script['project'], '/');
@@ -152,10 +160,11 @@ class ProjectRepository
 
     public function deploy(Project $project, ?int $adminId): int
     {
-        $ids = array_column($this->scripts($project), 'id');
+        $list = self::withoutCovered($this->scripts($project));
+        $ids = array_column($list, 'id');
         abort_if(! $ids, 422, "{$project->name} has no all.sh. Set the project's folder, or put an all.sh in it.");
         $this->scripts->start($ids, $adminId);
-        Activity::log('project.deploy', $project->name, true, implode("\n", array_column($this->scripts($project), 'path')));
+        Activity::log('project.deploy', $project->name, true, implode("\n", array_column($list, 'path')));
 
         return count($ids);
     }
