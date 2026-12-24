@@ -82,6 +82,15 @@ class DeployScripts
         return $best;
     }
 
+    /** Every folder projects may live in: the deploy-script roots plus /var/www (prod keeps /var/www/<project>). Longest first. */
+    public function projectRoots(): array
+    {
+        $roots = array_values(array_unique([...$this->roots(), ...(is_dir('/var/www') && ! $this->fake() ? ['/var/www'] : [])]));
+        usort($roots, fn ($a, $b) => strlen($b) <=> strlen($a));
+
+        return $roots;
+    }
+
     public function roots(): array
     {
         if ($this->fake()) {

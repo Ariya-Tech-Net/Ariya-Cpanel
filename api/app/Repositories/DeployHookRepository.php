@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Repositories;
+
+use App\Models\DeployHook;
+use App\Services\DeployHooks;
+use App\Services\DeployScripts;
+use AriyaTech\DynamicUI\enums\BadgeColor;
+use AriyaTech\DynamicUI\enums\FormMethods;
+use AriyaTech\DynamicUI\enums\LucideIcons;
+use AriyaTech\DynamicUI\enums\TailwindClasses;
+use AriyaTech\DynamicUI\Models\Form\DynamicForm;
+use AriyaTech\DynamicUI\Models\Form\Inputs\DynamicInput;
+use AriyaTech\DynamicUI\Models\Show\DynamicShow;
+use AriyaTech\DynamicUI\Models\Show\Sections\KeyValueSection;
+use AriyaTech\DynamicUI\Models\Show\Sections\TableSection;
+use AriyaTech\DynamicUI\Models\Show\ShowAction;
+use AriyaTech\DynamicUI\Models\Show\ShowColumn;
+use AriyaTech\DynamicUI\Models\Show\ShowField;
+use AriyaTech\DynamicUI\Models\Table\ColumnAction;
+
+class DeployHookRepository
+{
+    public function __construct(private readonly DeployScripts $scripts)
+    {
+    }
+
+    private static function badge(?string $s): BadgeColor
+    {
+        return ['started' => BadgeColor::Green, 'ok' => BadgeColor::Green, 'queued' => BadgeColor::Amber, 'ignored' => BadgeColor::Gray, 'refused' => BadgeColor::Red][$s] ?? BadgeColor::Gray;
+    }
+
+    public function page(): DynamicShow
+    {
+        $hooks = DeployHook::query()->get()->keyBy('script_id');
+        $show = DynamicShow::make('Push to deploy', 'Run a project\'s all.sh when you push to GitHub, or promote it to another panel (UAT → production).', LucideIcons::Webhook);
+        try {
+            $scripts = $this->scripts->list();
+        } catch (\Throwable $e) {
+            return $show->section(KeyValueSection::make('Problem', LucideIcons::TriangleAlert)->addMany([ShowField::text('Error', $e->getMessage())]));
+        }
+
+        return $show->section(TableSection::make('Projects', LucideIcons::Rocket, 'No all.sh deploy scripts found.')->columns([
+            ShowColumn::make('project', 'Project'), ShowColumn::make('branch', 'Branch'),
+            ShowColumn::badge('hook', 'Hook', ['On' => BadgeColor::Green, 'Paused' => BadgeColor::Gray, 'Off' => BadgeColor::Gray]),
+            ShowColumn::make('last', 'Last event'), ShowColumn::make('promote', 'Promotes to'), ShowColumn::actions(),
+        ])->rows(array_map(function ($s) use ($hooks) {
+            $h = $hooks[$s['id']] ?? null;
+
+            return ['id' => $s['id'], 'project' => $s['project'], 'branch' => $h?->branch ?? '—', 'hook' => ! $h ? 'Off' : ($h->enabled ? 'On' : 'Paused'),
+                'last' => $h?->last_at ? $h->last_at->diffForHumans() . ' · ' . $h->last_event . ' · ' . $h->last_status : '—',
+                'promote' => $h?->promote_url ? parse_url($h->promote_url, PHP_URL_HOST) : '—',
+                'actions' => $h ? array_values(array_filter([
+                    ColumnAction::linkAction("/deploy-hooks/{$h->id}", LucideIcons::Eye),
+                    $h->promote_url ? ColumnAction::linkAction(route('admin.hooks.promote', $h), LucideIcons::ArrowUpFromLine, null, TailwindClasses::TextSuccess, null, FormMethods::Post) : null,
+                ])) : [ColumnAction::linkAction(route('admin.hooks.store') . '?script=' . $s['id'], LucideIcons::Plus, null, TailwindClasses::TextSuccess, null, FormMethods::Post)],
+            ];
+        }, $scripts))->sortableColumns([]));
+    }
+
+    public function show(DeployHook $h): DynamicShow
+    {
+        $head = app(DeployHooks::class)->head($h);
+
+        return DynamicShow::make($h->project, 'Push to deploy · branch ' . $h->branch, LucideIcons::Webhook)
+            ->actions(array_values(array_filter([
+                ShowAction::link('Edit', "/deploy-hooks/{$h->id}/edit", LucideIcons::Pen),
+                ShowAction::link('Deploy now', route('admin.hooks.run', $h), LucideIcons::Rocket, FormMethods::Post, TailwindClasses::TextSuccess),
+                $h->promote_url ? ShowAction::link('Promote to ' . parse_url($h->promote_url, PHP_URL_HOST), route('admin.hooks.promote', $h), LucideIcons::ArrowUpFromLine, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ShowAction::link('New secret', route('admin.hooks.secret', $h), LucideIcons::KeyRound, FormMethods::Post, TailwindClasses::TextWarning),
+                ShowAction::link('Remove hook', route('admin.hooks.destroy', $h), LucideIcons::Trash2, FormMethods::Delete, TailwindClasses::TextDanger),
+                ShowAction::link('All projects', '/deploy-hooks', LucideIcons::ArrowLeft),
+            ])))
+            ->section(KeyValueSection::make('GitHub webhook', LucideIcons::Github)->addMany([
+                ShowField::text('Payload URL', $h->url())->colSpan(2),
+                ShowField::text('Secret', $h->secret)->colSpan(2),
+                ShowField::text('Set it up', 'GitHub → the repository → Settings → Webhooks → Add webhook. Paste the Payload URL and the Secret, choose Content type application/json and "Just the push event", then Add webhook. GitHub sends a ping: the last event below turns to "ping · ok".')->colSpan(2),
+            ]))
+            ->section(KeyValueSection::make('Last event', LucideIcons::Activity)->addMany([
+                ShowField::text('When', $h->last_at ? $h->last_at->format('D j M H:i:s') . ' (' . $h->last_at->diffForHumans() . ')' : 'Nothing received yet'),
+                ShowField::badge('Result', ($h->last_event ?? '—') . ' · ' . ($h->last_status ?? '—') . ($h->pending ? ' (waiting for another build)' : ''), self::badge($h->last_status)),
+                ShowField::text('Details', $h->last_message ?? '—'),
+                ShowField::text('Commit', $h->last_commit ? substr($h->last_commit, 0, 12) : '—'),
+                ShowField::text('Code on this server', $head ? substr($head, 0, 12) : 'not a git checkout'),
+                ShowField::text('Deploy log', 'Deploy scripts → ' . $h->project),
+            ]))
+            ->section(KeyValueSection::make('Promotion', LucideIcons::ArrowUpFromLine)->addMany([
+                ShowField::text('Target', $h->promote_url ?: 'None. To promote UAT → production: on the production panel, turn on this project\'s hook and copy its Payload URL and Secret; then here, Edit → Promote to.'),
+                ShowField::text('What it does', 'Promote sends the other panel a signed request; it runs its own all.sh for this project (which pulls its branch). Nothing is copied from this server.'),
+            ]));
+    }
+
+    public function form(DeployHook $h): DynamicForm
+    {
+        return DynamicForm::make(route('admin.hooks.update', $h), "/deploy-hooks/{$h->id}")->method(FormMethods::Put)->title('Edit ' . $h->project)->actionButton('Save')->addMany([
+            DynamicInput::text('branch', 'Branch')->value($h->branch)->required()->helper('Only pushes to this branch deploy.'),
+            DynamicInput::boolean('enabled', 'Deploy on push')->value($h->enabled)->optional(),
+            DynamicInput::text('promote_url', 'Promote to: hook URL on the other panel')->value($h->promote_url)->optional()->colSpan(2)
+                ->helper('e.g. https://api-cpanel.example.com/api/hooks/deploy/… (the Payload URL on that panel\'s hook page)'),
+            DynamicInput::password('promote_secret', 'Promote to: that hook\'s secret')->optional()->colSpan(2)->helper($h->promote_secret ? 'Saved. Leave empty to keep it.' : 'The Secret shown on that panel\'s hook page.'),
+        ]);
+    }
+}

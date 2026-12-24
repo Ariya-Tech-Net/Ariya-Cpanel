@@ -201,8 +201,8 @@ class CronTab
 
     private function project(string $command): ?string
     {
-        foreach (app(DeployScripts::class)->roots() as $root) {
-            if (preg_match('#' . preg_quote(rtrim($root, '/'), '#') . '/([A-Za-z0-9._-]+)#', $command, $m) && $m[1] !== 'cpanel') {
+        foreach (app(DeployScripts::class)->projectRoots() as $root) {
+            if (preg_match('#' . preg_quote(rtrim($root, '/'), '#') . '/([A-Za-z0-9._-]+)#', $command, $m) && ! in_array($m[1], ['cpanel', 'sites', 'hosted'], true)) {
                 return $m[1];
             }
         }

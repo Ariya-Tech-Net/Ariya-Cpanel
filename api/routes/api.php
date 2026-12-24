@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Route;
 // Telegram → the admin bot (checked by its secret header, not a login).
 Route::post('telegram/webhook', \App\Http\Controllers\TelegramWebhookController::class)->middleware('throttle:240,1')->name('telegram.webhook');
 
+// Push-to-deploy webhooks (GitHub, or another panel promoting): signed with the hook's secret.
+Route::post('hooks/deploy/{uuid}', [\App\Http\Controllers\Admin\DeployHookController::class, 'receive'])->whereUuid('uuid')->middleware('throttle:30,1')->name('hooks.receive');
+
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
     Route::post('login/two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:60,1')->name('login.two-factor');
@@ -108,6 +111,19 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('phpmyadmin/sites', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'sites'])->name('pma.sites');
         Route::post('phpmyadmin/gate', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'gate'])->name('pma.gate');
         Route::post('phpmyadmin/dismiss', [\App\Http\Controllers\Admin\PhpMyAdminController::class, 'dismiss'])->name('pma.dismiss');
+        Route::post('deploy-hooks', [\App\Http\Controllers\Admin\DeployHookController::class, 'store'])->name('hooks.store');
+        Route::put('deploy-hooks/{hook}', [\App\Http\Controllers\Admin\DeployHookController::class, 'update'])->name('hooks.update');
+        Route::delete('deploy-hooks/{hook}', [\App\Http\Controllers\Admin\DeployHookController::class, 'destroy'])->name('hooks.destroy');
+        Route::post('deploy-hooks/{hook}/secret', [\App\Http\Controllers\Admin\DeployHookController::class, 'secret'])->name('hooks.secret');
+        Route::post('deploy-hooks/{hook}/run', [\App\Http\Controllers\Admin\DeployHookController::class, 'run'])->name('hooks.run');
+        Route::post('deploy-hooks/{hook}/promote', [\App\Http\Controllers\Admin\DeployHookController::class, 'promote'])->name('hooks.promote');
+        Route::post('firewall/ban', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'ban'])->name('firewall.ban');
+        Route::post('firewall/unban', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'unban'])->name('firewall.unban');
+        Route::post('firewall/harden', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'harden'])->name('firewall.harden');
+        Route::post('ssh/keys', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'keyStore'])->name('ssh.store');
+        Route::delete('ssh/keys', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'keyDestroy'])->name('ssh.destroy');
+        Route::post('ssh/alerts', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'alerts'])->name('ssh.alerts');
+        Route::post('databases', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'databaseStore'])->name('databases.store');
         Route::post('cron', [\App\Http\Controllers\Admin\ToolsController::class, 'cronStore'])->name('cron.store');
         Route::post('cron/mail', [\App\Http\Controllers\Admin\ToolsController::class, 'cronMail'])->name('cron.mail');
         Route::post('cron/{key}/toggle', [\App\Http\Controllers\Admin\ToolsController::class, 'cronToggle'])->where('key', '[a-f0-9]{12}')->name('cron.toggle');

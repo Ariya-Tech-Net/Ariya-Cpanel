@@ -178,6 +178,40 @@
       ]
     },
     {
+      "id": "push-to-deploy",
+      "title": "Push to deploy",
+      "image": "deploy-hook.png",
+      "intro": "Domains → Push to deploy runs a project's all.sh each time you push to its branch on GitHub. You don't have to sign in to the server.",
+      "steps": [
+        "Open Domains → Push to deploy. Every project with an all.sh is listed. Click + on its row to turn on its hook.",
+        "The hook's page shows a Payload URL and a Secret. In GitHub open the repository → Settings → Webhooks → Add webhook. Paste both, choose Content type application/json and Just the push event, then click Add webhook.",
+        "GitHub sends a test ping. Last event on the hook's page turns to ping · ok.",
+        "Push to the branch shown (Edit to change it). The panel checks GitHub's signature and starts all.sh. Telegram tells you, and the run's log is in Deploy scripts.",
+        "Click Deploy now to run it without a push."
+      ],
+      "tips": [
+        "Only signed pushes to that one branch run anything. Pushes to other branches show as ignored.",
+        "Builds run one at a time. A push that arrives during another build waits and starts right after.",
+        "New secret makes the old one stop working. Paste the new one into GitHub."
+      ]
+    },
+    {
+      "id": "promotion",
+      "title": "Promote UAT → production",
+      "image": "deploy-hooks.png",
+      "intro": "When a project works on UAT, one click tells the production panel to deploy it too.",
+      "steps": [
+        "On the production panel, open Domains → Push to deploy and turn on the project's hook. Copy its Payload URL and Secret.",
+        "On the UAT panel, open the same project's hook, click Edit, and paste them under Promote to. Save.",
+        "When UAT looks good, click Promote to <production host> (or the arrow on its row). The production panel checks the signature and runs its own all.sh for the project.",
+        "Code on this server shows the commit each side runs, so you can compare UAT and production."
+      ],
+      "tips": [
+        "Promotion copies nothing between servers. Production pulls its own branch in its all.sh, so merge to that branch first.",
+        "A 401 answer means the secret does not match. Copy it again from the production hook."
+      ]
+    },
+    {
       "id": "ssl",
       "title": "SSL certificates",
       "image": "certificates.png",
@@ -211,6 +245,55 @@
         "Archives that have expired here but are still off-site show Where: off-site. Restoring one downloads it first.",
         "For R2, make an API token with Object Read & Write limited to the backup bucket, so a leaked key cannot touch anything else.",
         "In Telegram, send /backups for the recent runs and a Back up everything now button."
+      ]
+    },
+    {
+      "id": "databases",
+      "title": "Databases",
+      "image": "databases.png",
+      "intro": "Domains → Databases lists every MySQL database with its size, tables, users, and the project whose .env uses it.",
+      "steps": [
+        "Open Databases. App databases are linked to their project. A database no project uses is marked Unused?.",
+        "Click Create database. Type a name and a user. Keep the generated password, or type your own.",
+        "Click Create. The user gets every right on that database only. Put the three values in the project's .env (DB_DATABASE, DB_USERNAME, DB_PASSWORD).",
+        "Click phpMyAdmin to open the database in the browser."
+      ],
+      "tips": [
+        "If the panel has no MySQL admin login, the page shows a Limited view: sizes come from the data folder, and new databases can't be made. The page says how to fix it.",
+        "Unused? only means no project's .env names the database. Check it in phpMyAdmin before deleting it there."
+      ]
+    },
+    {
+      "id": "firewall",
+      "title": "Firewall (fail2ban)",
+      "image": "firewall.png",
+      "intro": "Security → Firewall shows fail2ban's jails, which ban IPs that keep failing to sign in. It also lists every port open to the internet.",
+      "steps": [
+        "Open Security → Firewall. The fail2ban box shows the SSH rule and how many attacks it has blocked.",
+        "Click Harden SSH jail. After that, 5 failures in 10 minutes bans an IP for a day, and longer each time it comes back (up to 4 weeks). Undo SSH hardening puts back the default.",
+        "Banned IPs lists who is banned now. Click the open lock to unban one, for example a colleague who mistyped their password.",
+        "Click Ban an IP to block an address or a network (203.0.113.0/24) in a jail.",
+        "Open ports lists every listening program. Internet means anyone can reach it; This server only means it is private."
+      ],
+      "tips": [
+        "Check the Internet ports: anything you don't recognise should be closed or bound to 127.0.0.1.",
+        "The panel won't ban your own address."
+      ]
+    },
+    {
+      "id": "ssh-access",
+      "title": "SSH keys and sign-in alerts",
+      "image": "ssh.png",
+      "intro": "Security → SSH access lists the keys that may sign in as the panel user, and every SSH sign-in of the last 7 days.",
+      "steps": [
+        "Open Security → SSH access. Allowed keys shows each key's name, type and fingerprint.",
+        "Click Add key and paste one line from a .pub file (cat ~/.ssh/id_ed25519.pub). Never paste a private key: the panel refuses it.",
+        "Click the bin to remove a key, for example a former team member's laptop. The last key can't be removed, so nobody gets locked out.",
+        "The Login alerts button switches Telegram alerts between new IPs (the default), every login and off."
+      ],
+      "tips": [
+        "An alert for a sign-in from a new IP you don't know means: remove the keys you don't recognise, and change the server passwords.",
+        "Keys for GitHub Actions or other robots should have a clear name, such as github-actions, so you know what each one is for."
       ]
     },
     {
@@ -632,6 +715,18 @@
     {
       "q": "Purge says the token has no permission.",
       "a": "The Cloudflare token saved in Settings needs Zone → Cache Purge. Edit the token at dash.cloudflare.com → My Profile → API Tokens, add the permission, and try again — the token value stays the same."
+    },
+    {
+      "q": "GitHub says the webhook failed with 401.",
+      "a": "The secret in GitHub does not match the hook's. Open Domains → Push to deploy → the project, copy the Secret again, and paste it into the GitHub webhook (Edit → Secret)."
+    },
+    {
+      "q": "I pushed but nothing deployed.",
+      "a": "Open the project's hook page and look at Last event. ignored means the push was to another branch. queued means it waits for another build. If nothing arrived, check Recent Deliveries in the GitHub webhook."
+    },
+    {
+      "q": "I locked myself out of SSH by failing the password.",
+      "a": "fail2ban banned your IP. Sign in to the panel, open Security → Firewall, and click the open lock next to your IP."
     }
   ]
 }

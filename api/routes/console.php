@@ -330,3 +330,43 @@ Artisan::command('panel:disk', function (App\Services\ServerHelper $helper) {
 })->purpose('Measure disk usage per project (Tools → Disk usage)');
 
 Schedule::command('panel:disk')->dailyAt('04:10')->withoutOverlapping()->runInBackground();
+
+Artisan::command('panel:ssh-watch', function (App\Services\ServerHelper $helper, App\Services\Settings $settings) {
+    $mode = $settings->get('ssh_alert', 'new');
+    $since = (int) cache('panel.ssh.since', now()->subMinutes(5)->timestamp);
+    $logins = $helper->call('ssh-logins', [(string) $since], null, 60)['logins'];
+    $known = json_decode((string) $settings->get('ssh_known_ips', '[]'), true) ?: [];
+    $first = $known === [];
+    $last = $since;
+    foreach ($logins as $l) {
+        if ($l['at'] <= $since) {
+            continue;
+        }
+        $last = max($last, $l['at']);
+        $new = ! in_array($l['ip'], $known, true);
+        if ($new) {
+            $known[] = $l['ip'];
+        }
+        if ($mode === 'off' || ($mode === 'new' && (! $new || $first))) {
+            continue;
+        }
+        $host = parse_url((string) config('app.url'), PHP_URL_HOST);
+        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($new ? '🔑 <b>SSH sign-in from a new IP</b>' : '🔑 SSH sign-in')
+            . "\n<b>" . e($l['user']) . '</b> from <code>' . e($l['ip']) . '</code> (' . ($l['method'] === 'publickey' ? 'key' : e($l['method'])) . ') on ' . e($host)
+            . "\n" . Illuminate\Support\Carbon::createFromTimestamp($l['at'])->format('D j M H:i:s')
+            . ($new ? "\n\nNot you? Remove unknown keys in Security → SSH access and change the passwords." : ''));
+    }
+    $settings->set('ssh_known_ips', json_encode(array_slice($known, -500)));
+    cache()->forever('panel.ssh.since', $last);
+})->purpose('Telegram alert on SSH sign-ins (Security → SSH access)');
+
+Schedule::command('panel:ssh-watch')->everyMinute()->withoutOverlapping()->runInBackground();
+
+Artisan::command('panel:deploy-hooks', function (App\Services\DeployHooks $hooks) {
+    $n = $hooks->runPending();
+    if ($n) {
+        $this->info("Started {$n} waiting deploy(s).");
+    }
+})->purpose('Start pushes that arrived while another build ran');
+
+Schedule::command('panel:deploy-hooks')->everyMinute()->withoutOverlapping()->runInBackground();

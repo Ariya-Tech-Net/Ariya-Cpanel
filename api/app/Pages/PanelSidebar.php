@@ -20,6 +20,7 @@ class PanelSidebar
                     SidebarItem::make('/sites', 'Sites', LucideIcons::Globe),
                     SidebarItem::make('/server-sites', 'All nginx sites', LucideIcons::Server),
                     SidebarItem::make('/deploy-scripts', 'Deploy scripts', LucideIcons::Rocket),
+                    SidebarItem::make('/deploy-hooks', 'Push to deploy', LucideIcons::Webhook),
                     SidebarItem::make('/dns', 'DNS zones', LucideIcons::Network),
                     SidebarItem::make('/phpmyadmin', 'phpMyAdmin', LucideIcons::Database),
                 ),
@@ -31,7 +32,12 @@ class PanelSidebar
                     SidebarItem::make('/logs', 'Logs', LucideIcons::ScrollText),
                     SidebarItem::make('/disk', 'Disk usage', LucideIcons::HardDrive),
                 ),
+                SidebarItem::make('/databases', 'Databases', LucideIcons::Database),
                 SidebarItem::make('/backups', 'Backups', LucideIcons::DatabaseBackup),
+                SidebarItem::make('', 'Security', LucideIcons::ShieldCheck)->children(
+                    SidebarItem::make('/firewall', 'Firewall', LucideIcons::ShieldCheck),
+                    SidebarItem::make('/ssh', 'SSH access', LucideIcons::KeyRound),
+                ),
                 ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),
                     SidebarItem::make('/mail/accounts', 'Email accounts', LucideIcons::Inbox),

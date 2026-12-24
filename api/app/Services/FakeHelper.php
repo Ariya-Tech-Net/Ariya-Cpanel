@@ -112,6 +112,33 @@ class FakeHelper
                     'version' => Cache::get('fake.pma') ? '5.2.3' : null, 'own' => true, 'gate' => Cache::get('fake.pma', false),
                     'htpasswd' => '/etc/nginx/.htpasswd-pma', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html'],
             },
+            'f2b' => match ($args[0] ?? 'status') {
+                'status' => ['ok' => true, 'installed' => true, 'hardened' => Cache::get('fake.f2b.hardened', false), 'jails' => [
+                    ['name' => 'sshd', 'failed_now' => 3, 'failed_total' => 18_432, 'banned_now' => count(Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99'])), 'banned_total' => 412,
+                        'banned' => Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99']), 'bantime' => Cache::get('fake.f2b.hardened', false) ? 86400 : 600, 'maxretry' => 5],
+                    ['name' => 'nginx-botsearch', 'failed_now' => 0, 'failed_total' => 920, 'banned_now' => 0, 'banned_total' => 37, 'banned' => [], 'bantime' => 3600, 'maxretry' => 2],
+                ]],
+                'ban' => (function () use ($args) { Cache::forever('fake.f2b.banned', [...Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99']), $args[2]]); return ['ok' => true, 'ip' => $args[2], 'jail' => $args[1]]; })(),
+                'unban' => (function () use ($args) { Cache::forever('fake.f2b.banned', array_values(array_diff(Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99']), [$args[2]]))); return ['ok' => true, 'ip' => $args[2]]; })(),
+                'harden' => (function () use ($args) { Cache::forever('fake.f2b.hardened', ($args[1] ?? '') !== 'off'); return ['ok' => true, 'hardened' => ($args[1] ?? '') !== 'off']; })(),
+                default => ['ok' => false, 'error' => 'usage'],
+            },
+            'ports' => ['ok' => true, 'ports' => [
+                ['proto' => 'tcp', 'port' => 22, 'public' => true, 'addresses' => ['0.0.0.0', '::'], 'process' => ['sshd']],
+                ['proto' => 'tcp', 'port' => 25, 'public' => true, 'addresses' => ['0.0.0.0'], 'process' => ['master']],
+                ['proto' => 'tcp', 'port' => 80, 'public' => true, 'addresses' => ['0.0.0.0', '::'], 'process' => ['nginx']],
+                ['proto' => 'tcp', 'port' => 443, 'public' => true, 'addresses' => ['0.0.0.0', '::'], 'process' => ['nginx']],
+                ['proto' => 'tcp', 'port' => 993, 'public' => true, 'addresses' => ['0.0.0.0', '::'], 'process' => ['dovecot']],
+                ['proto' => 'tcp', 'port' => 3000, 'public' => false, 'addresses' => ['127.0.0.1'], 'process' => ['node']],
+                ['proto' => 'tcp', 'port' => 3306, 'public' => false, 'addresses' => ['127.0.0.1'], 'process' => ['mysqld']],
+                ['proto' => 'tcp', 'port' => 6379, 'public' => false, 'addresses' => ['127.0.0.1', '::1'], 'process' => ['redis-server']],
+            ]],
+            'ssh-logins' => ['ok' => true, 'logins' => [
+                ['at' => now()->subDays(2)->subHours(3)->timestamp, 'method' => 'publickey', 'user' => 'deploy', 'ip' => '203.0.113.24'],
+                ['at' => now()->subDay()->timestamp, 'method' => 'publickey', 'user' => 'deploy', 'ip' => '192.0.2.140'],
+                ['at' => now()->subHours(5)->timestamp, 'method' => 'publickey', 'user' => 'deploy', 'ip' => '203.0.113.24'],
+                ['at' => now()->subMinutes(12)->timestamp, 'method' => 'publickey', 'user' => 'deploy', 'ip' => '203.0.113.24'],
+            ]],
             'disk-usage' => $this->disk(),
             'log-files' => ['ok' => true, 'files' => [
                 ['name' => 'access.log', 'bytes' => 2_811_904, 'modified' => now()->subSeconds(4)->timestamp],

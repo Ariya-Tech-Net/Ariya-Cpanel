@@ -53,6 +53,14 @@ encrypted request and response payloads.
   20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
   usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
   per zone or with `/purge` in the bot.
+- **Push to deploy**: a signed GitHub webhook per project runs its `all.sh` on a push to
+  its branch (queued while another build runs); **promotion** sends the same signed request
+  to another panel, so UAT can deploy a project on production in one click.
+- **Databases**: every MySQL database with size, tables, users and the project using it;
+  create a database and its user.
+- **Security**: fail2ban jails and banned IPs (ban, unban, *Harden SSH jail*), the ports open
+  to the internet, the panel user's SSH keys (add, remove; never the last one), the SSH
+  sign-ins of the last 7 days, and a Telegram alert on sign-ins from a new IP.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

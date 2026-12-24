@@ -321,7 +321,7 @@ class ToolsRepository
         }
         $self = dirname(base_path());
         $apps = [];
-        foreach (app(\App\Services\DeployScripts::class)->roots() as $root) {
+        foreach (app(\App\Services\DeployScripts::class)->projectRoots() as $root) {
             foreach ([...glob("{$root}/*/artisan") ?: [], ...glob("{$root}/*/*/artisan") ?: []] as $artisan) {
                 if (! str_starts_with($artisan, $self . '/')) {
                     $apps[] = dirname($artisan);
