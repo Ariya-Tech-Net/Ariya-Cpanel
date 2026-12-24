@@ -53,6 +53,8 @@ encrypted request and response payloads.
   20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
   usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
   per zone or with `/purge` in the bot.
+- **PHP versions**: install 7.4–8.5 with Laravel's extensions (Ondřej Surý's packages); each
+  site picks its version; set the command-line default.
 - **Password protection**: password files (`/etc/nginx/.htpasswd-<name>`) with their users; pick one per site,
   or take it off again.
 - **FTP accounts**: Pure-FTPd virtual users, each locked into one folder, FTPS, fail2ban.

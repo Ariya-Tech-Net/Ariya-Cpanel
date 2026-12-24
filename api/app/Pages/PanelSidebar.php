@@ -31,6 +31,7 @@ class PanelSidebar
                     SidebarItem::make('/env', '.env files', LucideIcons::FileLock),
                     SidebarItem::make('/logs', 'Logs', LucideIcons::ScrollText),
                     SidebarItem::make('/disk', 'Disk usage', LucideIcons::HardDrive),
+                    SidebarItem::make('/php', 'PHP versions', LucideIcons::Code),
                 ),
                 SidebarItem::make('/databases', 'Databases', LucideIcons::Database),
                 SidebarItem::make('/backups', 'Backups', LucideIcons::DatabaseBackup),

@@ -140,6 +140,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userStore'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.store');
         Route::delete('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userDestroy'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.destroy');
         Route::match(['post', 'delete'], 'sites/{site}/auth', [\App\Http\Controllers\Admin\AccessController::class, 'site'])->name('sites.auth');
+        Route::post('php', [\App\Http\Controllers\Admin\PhpController::class, 'installNew'])->name('php.install.new');
+        Route::post('php/{version}/install', [\App\Http\Controllers\Admin\PhpController::class, 'install'])->where('version', '7\.4|8\.[0-5]')->name('php.install');
+        Route::post('php/{version}/extension', [\App\Http\Controllers\Admin\PhpController::class, 'extension'])->where('version', '7\.4|8\.[0-5]')->name('php.extension');
+        Route::post('php/{version}/cli', [\App\Http\Controllers\Admin\PhpController::class, 'cli'])->where('version', '7\.4|8\.[0-5]')->name('php.cli');
+        Route::delete('php/{version}', [\App\Http\Controllers\Admin\PhpController::class, 'remove'])->where('version', '7\.4|8\.[0-5]')->name('php.remove');
+        Route::post('sites/{site}/php', [\App\Http\Controllers\Admin\PhpController::class, 'site'])->name('sites.php');
         Route::post('ftp/setup', [\App\Http\Controllers\Admin\AccessController::class, 'ftpSetup'])->name('ftp.setup');
         Route::post('ftp', [\App\Http\Controllers\Admin\AccessController::class, 'ftpStore'])->name('ftp.store');
         Route::put('ftp', [\App\Http\Controllers\Admin\AccessController::class, 'ftpUpdate'])->name('ftp.update');

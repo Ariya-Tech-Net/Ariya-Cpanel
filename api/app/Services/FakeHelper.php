@@ -137,6 +137,47 @@ class FakeHelper
         return ['ok' => true, 'user' => $user];
     }
 
+    private function php(array $args): array
+    {
+        $base = ['bcmath', 'ctype', 'curl', 'dom', 'fileinfo', 'filter', 'gd', 'hash', 'intl', 'mbstring', 'openssl', 'pcre', 'pdo', 'pdo_mysql', 'pdo_sqlite', 'readline', 'session', 'soap', 'tokenizer', 'xml', 'zip', 'zend opcache'];
+        $versions = Cache::get('fake.php', [
+            '8.2' => ['default' => true, 'extensions' => [...$base, 'redis', 'igbinary']],
+            '8.3' => ['default' => false, 'extensions' => $base],
+        ]);
+        $v = $args[1] ?? null;
+        switch ($args[0] ?? 'status') {
+            case 'status':
+                $used = ['8.2' => ['cpanel-api.shop.example.com.conf', 'cpanel-blog.example.com.conf']];
+                foreach (\App\Models\Site::query()->whereNotNull('php_version')->get() as $site) {
+                    $used[$site->php_version][] = "cpanel-{$site->domain}.conf";
+                }
+
+                return ['ok' => true, 'cli' => collect($versions)->search(fn ($x) => $x['default']) ?: null, 'reference' => '8.2', 'repo' => true,
+                    'available' => ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5'], 'laravel' => [], 'extra' => ['redis', 'imagick', 'gmp', 'memcached', 'mongodb', 'swoole', 'igbinary', 'msgpack', 'ldap', 'xsl', 'imap', 'exif'],
+                    'versions' => collect($versions)->map(fn ($x, $ver) => ['version' => (string) $ver, 'cli' => true, 'fpm' => true, 'active' => true, 'socket' => "/run/php/php{$ver}-fpm.sock",
+                        'user' => 'deploy', 'default' => $x['default'], 'extensions' => $x['extensions'], 'used_by' => array_values(array_unique($used[(string) $ver] ?? []))])->values()->all()];
+            case 'install':
+                $versions[$v] = ['default' => false, 'extensions' => [...$base, 'redis', 'igbinary']];
+                break;
+            case 'ext':
+                $versions[$v]['extensions'][] = $args[2];
+                break;
+            case 'cli':
+                $versions = collect($versions)->map(fn ($x, $ver) => [...$x, 'default' => (string) $ver === $v])->all();
+                break;
+            case 'remove':
+                if ($versions[$v]['default'] ?? false) {
+                    return ['ok' => false, 'error' => "PHP {$v} is the command-line default"];
+                }
+                unset($versions[$v]);
+                break;
+        }
+        ksort($versions);
+        Cache::forever('fake.php', $versions);
+
+        return ['ok' => true, 'version' => $v, 'cli' => $v, 'copied' => ['pool from 8.2 (deploy)'], 'extras' => ['redis'], 'removed' => []];
+    }
+
     public function handle(string $command, array $args, ?array $input): array
     {
         $certs = Cache::get('fake.certs', [[
@@ -180,6 +221,7 @@ class FakeHelper
             },
             'htpasswd' => $this->htpasswd($args[0] ?? 'list', $input ?? []),
             'ftp' => $this->ftp($args[0] ?? 'status', $input ?? []),
+            'php' => $this->php($args),
             'f2b' => match ($args[0] ?? 'status') {
                 'status' => ['ok' => true, 'installed' => true, 'hardened' => Cache::get('fake.f2b.hardened', false), 'jails' => [
                     ['name' => 'sshd', 'failed_now' => 3, 'failed_total' => 18_432, 'banned_now' => count(Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99'])), 'banned_total' => 412,

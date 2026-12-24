@@ -459,6 +459,25 @@
       ]
     },
     {
+      "id": "php-versions",
+      "title": "PHP versions",
+      "image": "php-versions.png",
+      "intro": "Tools → PHP versions installs more PHP versions next to the one you have, each with the extensions Laravel needs. Every PHP site can then run on its own version.",
+      "steps": [
+        "Open Tools → PHP versions. Installed lists each version, whether PHP-FPM runs (and as which user), whether Laravel's extensions are all there, extras such as redis, and the sites that use it.",
+        "Click Install a version, choose one (7.4 to 8.5) and click Install. It takes one to three minutes in the background; Telegram tells you when it is done. The new version runs as the same user, with the same upload and memory limits, as your current one.",
+        "Add extension adds one more (imagick, gmp, mongodb, swoole…) to that version. If a version says missing …, click Add Laravel extensions.",
+        "To move a site, open it (Domains → Sites → the site) and click its PHP button (e.g. PHP default). Choose the version and click Save. nginx switches at once.",
+        "Make command-line default changes the php that artisan, composer, cron jobs, queue workers and all.sh use. The bin removes a version that no site uses."
+      ],
+      "tips": [
+        "A site on PHP 8.3 while the command line stays on 8.2? Call the version by name in its deploy script: php8.3 artisan migrate --force, php8.3 /usr/local/bin/composer install.",
+        "After changing the command-line default, restart the queue workers (Tools → Queue workers) so they use it too.",
+        "Imported sites keep their own config: the panel only switches their fastcgi_pass line to the new version's socket.",
+        "Only one install runs at a time, because the package manager can't run twice."
+      ]
+    },
+    {
       "id": "cache-purge",
       "title": "Cloudflare cache purge",
       "intro": "After a deploy, visitors behind Cloudflare may still get old CSS, JS or images from Cloudflare's cache. Purge it from the panel or from Telegram.",
@@ -777,6 +796,10 @@
     {
       "q": "FileZilla says it can't list the folder (timeout after connecting).",
       "a": "Passive ports are blocked. Open ports 40110–40210 (and 21) in any firewall in front of the server, then try again."
+    },
+    {
+      "q": "A site shows 502 Bad Gateway after I changed its PHP version.",
+      "a": "That version's PHP-FPM isn't running, or the site needs an extension it lacks. Open Tools → PHP versions: check it says running and all present (Add Laravel extensions fixes missing ones), or move the site back to its old version."
     }
   ]
 }

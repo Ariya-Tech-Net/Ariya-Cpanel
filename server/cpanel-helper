@@ -69,7 +69,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 15
+HELPER_VERSION = 16
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -239,6 +239,11 @@ def render_vhost(cfg):
     }}"""
         root_line = ""
     elif cfg["type"] == "php":
+        php_socket = CONF["php_socket"]
+        if cfg.get("php_version"):
+            php_socket = php_sock(php_ver(cfg["php_version"]))
+            if not os.path.exists(php_socket):
+                raise Refused(f"PHP {cfg['php_version']} FPM is not running ({php_socket} is missing)")
         location = f"""    index index.php index.html;
 
     location / {{
@@ -247,7 +252,7 @@ def render_vhost(cfg):
 
     location ~ \\.php$ {{
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:{CONF['php_socket']};
+        fastcgi_pass unix:{php_socket};
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
         include fastcgi_params;
         fastcgi_read_timeout 300;
@@ -532,6 +537,7 @@ def cmd_site_apply(_args):
         "spa": bool(data.get("spa", False)),
         "web_dir": web_dir(data.get("web_dir")),
         "auth_file": str(data.get("auth_file") or ""),
+        "php_version": str(data.get("php_version") or ""),
     }
     if cfg["type"] == "custom":
         return apply_custom(cfg, data)
@@ -2422,6 +2428,199 @@ def cmd_ftp(args):
     out({"ok": True, "user": user})
 
 
+# --------------------------------------------------------------------------
+# PHP versions (Ondřej Surý's packages): install with Laravel's extensions, per-site FPM
+# --------------------------------------------------------------------------
+PHP_VERSIONS = ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
+# Laravel's required extensions plus what its usual packages need (ctype, fileinfo,
+# tokenizer, pdo… come with php-common).
+PHP_LARAVEL_EXT = ["cli", "fpm", "common", "mysql", "pgsql", "sqlite3", "mbstring", "xml", "curl", "zip",
+                   "bcmath", "intl", "gd", "readline", "opcache", "soap"]
+PHP_EXTRA_EXT = ["redis", "imagick", "gmp", "memcached", "mongodb", "swoole", "igbinary", "msgpack", "ldap", "xsl", "imap", "exif"]
+# The settings a new version copies from the one sites use today.
+PHP_POOL_KEYS = ["user", "group", "listen.owner", "listen.group", "listen.mode", "pm", "pm.max_children",
+                 "pm.start_servers", "pm.min_spare_servers", "pm.max_spare_servers", "pm.max_requests"]
+PHP_INI_KEYS = ["upload_max_filesize", "post_max_size", "memory_limit", "max_execution_time", "max_input_vars"]
+
+
+def php_ver(value):
+    v = str(value or "")
+    if v not in PHP_VERSIONS:
+        raise Refused("PHP version must be one of " + ", ".join(PHP_VERSIONS))
+    return v
+
+
+def php_sock(v):
+    return f"/run/php/php{v}-fpm.sock"
+
+
+def php_pool(v):
+    return f"/etc/php/{v}/fpm/pool.d/www.conf"
+
+
+def php_ini_values(path, keys):
+    vals = {}
+    if os.path.isfile(path):
+        for line in open(path, errors="replace").read().splitlines():
+            m = re.match(r"^\s*([a-z_.]+)\s*=\s*(.*?)\s*$", line)
+            if m and m.group(1) in keys:
+                vals[m.group(1)] = m.group(2)
+    return vals
+
+
+def php_set_values(path, vals):
+    text = open(path, errors="replace").read()
+    for k, v in vals.items():
+        pat = re.compile(r"^\s*;?\s*" + re.escape(k) + r"\s*=.*$", re.M)
+        text = pat.sub(f"{k} = {v}", text, count=1) if pat.search(text) else text.rstrip("\n") + f"\n{k} = {v}\n"
+    write_atomic(path, text, mode=0o644)
+
+
+def php_used_by():
+    """nginx files per PHP version, from their fastcgi_pass sockets."""
+    used = {}
+    for f in sorted(glob.glob("/etc/nginx/sites-enabled/*")) + sorted(glob.glob("/etc/nginx/conf.d/*.conf")):
+        try:
+            body = re.sub(r"#[^\n]*", "", open(f, errors="replace").read())
+        except OSError:
+            continue
+        for v in set(re.findall(r"fastcgi_pass\s+unix:(?:/var)?/run/php/php(\d\.\d)-fpm\.sock", body)):
+            used.setdefault(v, []).append(os.path.basename(f))
+    return used
+
+
+def php_cli_default():
+    m = re.search(r"php(\d\.\d)$", os.path.realpath("/usr/bin/php")) if os.path.exists("/usr/bin/php") else None
+    return m.group(1) if m else None
+
+
+def php_reference():
+    """The version whose pool and php.ini new versions copy: the CLI default, else any with FPM."""
+    for v in [php_cli_default()] + PHP_VERSIONS[::-1]:
+        if v and os.path.isfile(php_pool(v)):
+            return v
+    return None
+
+
+def php_apt(packages, timeout=1200):
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    p = subprocess.run(["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold"] + packages,
+                       capture_output=True, text=True, timeout=timeout, env=env)
+    return p.returncode, ((p.stdout or "") + (p.stderr or ""))[-1500:]
+
+
+def php_repo():
+    """Make sure Ondřej Surý's PHP packages are available (Ubuntu PPA)."""
+    if glob.glob("/etc/apt/sources.list.d/*ondrej*php*") or glob.glob("/etc/apt/sources.list.d/*sury*"):
+        return "present"
+    osr = open("/etc/os-release").read() if os.path.isfile("/etc/os-release") else ""
+    if "ID=ubuntu" not in osr:
+        raise Refused("adding PHP versions needs Ubuntu with ppa:ondrej/php (or add packages.sury.org yourself)")
+    php_apt(["software-properties-common"], 600)
+    code, output = run(["add-apt-repository", "-y", "ppa:ondrej/php"], timeout=600)
+    if code != 0:
+        raise Refused("could not add ppa:ondrej/php: " + output[-500:])
+    return "added"
+
+
+def php_restart(v):
+    run(["systemctl", "enable", f"php{v}-fpm"], timeout=30)
+    code, output = run(["systemctl", "restart", f"php{v}-fpm"], timeout=90)
+    if code != 0:
+        raise Refused(f"php{v}-fpm did not start: " + output[-500:])
+
+
+def cmd_php(args):
+    """status | install V | ext V NAME | cli V | remove V"""
+    action = args[0] if args else "status"
+    if action == "status":
+        used = php_used_by()
+        cli = php_cli_default()
+        versions = []
+        for v in PHP_VERSIONS:
+            has_cli = os.path.exists(f"/usr/bin/php{v}")
+            has_fpm = os.path.exists(f"/usr/sbin/php-fpm{v}")
+            if not has_cli and not has_fpm:
+                continue
+            mods = []
+            if has_cli:
+                code, output = run([f"/usr/bin/php{v}", "-m"], timeout=30)
+                mods = sorted({m.strip().lower() for m in output.splitlines() if m.strip() and not m.startswith("[")}) if code == 0 else []
+            active = has_fpm and run(["systemctl", "is-active", f"php{v}-fpm"], timeout=15)[1].strip() == "active"
+            versions.append({"version": v, "cli": has_cli, "fpm": has_fpm, "active": active, "socket": php_sock(v) if os.path.exists(php_sock(v)) else None,
+                             "user": php_ini_values(php_pool(v), ["user"]).get("user"), "default": v == cli,
+                             "extensions": mods, "used_by": used.get(v, [])})
+        candidates = []
+        if shutil.which("apt-cache"):
+            for v in PHP_VERSIONS:
+                code, output = run(["apt-cache", "policy", f"php{v}-fpm"], timeout=20)
+                m = re.search(r"Candidate:\s*(\S+)", output)
+                if code == 0 and m and m.group(1) != "(none)":
+                    candidates.append(v)
+        return out({"ok": True, "versions": versions, "available": candidates, "cli": cli, "reference": php_reference(),
+                    "laravel": PHP_LARAVEL_EXT, "extra": PHP_EXTRA_EXT,
+                    "repo": bool(glob.glob("/etc/apt/sources.list.d/*ondrej*php*") or glob.glob("/etc/apt/sources.list.d/*sury*"))})
+    v = php_ver(args[1] if len(args) > 1 else None)
+    if action == "install":
+        ref = php_reference()
+        repo = php_repo()
+        run(["apt-get", "update", "-q"], timeout=600)
+        code, output = php_apt([f"php{v}-{e}" for e in PHP_LARAVEL_EXT])
+        if code != 0:
+            raise Refused(f"apt-get install php{v} failed: " + output)
+        extras = []
+        for e in ("redis", "igbinary"):  # Laravel's cache/queue driver; fine if missing
+            if php_apt([f"php{v}-{e}"], 600)[0] == 0:
+                extras.append(e)
+        copied = []
+        if ref and ref != v:
+            pool = php_ini_values(php_pool(ref), PHP_POOL_KEYS)
+            if pool:
+                php_set_values(php_pool(v), pool)
+                copied.append(f"pool from {ref} ({pool.get('user', '?')})")
+            ini = php_ini_values(f"/etc/php/{ref}/fpm/php.ini", PHP_INI_KEYS)
+            if ini:
+                php_set_values(f"/etc/php/{v}/fpm/php.ini", ini)
+                php_set_values(f"/etc/php/{v}/cli/php.ini", {k: x for k, x in ini.items() if k != "max_execution_time"})
+                copied.append(f"php.ini limits from {ref}")
+        php_restart(v)
+        return out({"ok": True, "version": v, "repo": repo, "extras": extras, "copied": copied, "socket": php_sock(v)})
+    if not os.path.exists(f"/usr/bin/php{v}") and not os.path.exists(f"/usr/sbin/php-fpm{v}"):
+        raise Refused(f"PHP {v} is not installed")
+    if action == "ext":
+        name = str(args[2] if len(args) > 2 else "")
+        if name not in PHP_EXTRA_EXT + PHP_LARAVEL_EXT:
+            raise Refused("extension must be one of " + ", ".join(PHP_EXTRA_EXT))
+        code, output = php_apt([f"php{v}-{name}"], 900)
+        if code != 0:
+            raise Refused(f"apt-get install php{v}-{name} failed: " + output)
+        if os.path.exists(f"/usr/sbin/php-fpm{v}"):
+            php_restart(v)
+        return out({"ok": True, "version": v, "extension": name})
+    if action == "cli":
+        code, output = run(["update-alternatives", "--set", "php", f"/usr/bin/php{v}"], timeout=30)
+        if code != 0:
+            raise Refused("update-alternatives failed: " + output[-500:])
+        for tool in ("phar", "phar.phar", "phpize", "php-config"):
+            if os.path.exists(f"/usr/bin/{tool}{v}"):
+                run(["update-alternatives", "--set", tool, f"/usr/bin/{tool}{v}"], timeout=30)
+        return out({"ok": True, "cli": php_cli_default()})
+    if action == "remove":
+        used = php_used_by().get(v, [])
+        if used:
+            raise Refused(f"PHP {v} still serves " + ", ".join(used) + " — move those sites to another version first")
+        if php_cli_default() == v:
+            raise Refused(f"PHP {v} is the command-line default (artisan, composer, cron): make another version the default first")
+        code, output = run(["dpkg-query", "-W", "-f", "${Package} ${Status}\n"], timeout=60)
+        pkgs = [l.split()[0] for l in output.splitlines() if l.startswith(f"php{v}-") and "install ok installed" in l]
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        p = subprocess.run(["apt-get", "remove", "-y", "-q"] + pkgs, capture_output=True, text=True, timeout=900, env=env)
+        if p.returncode != 0:
+            raise Refused("apt-get remove failed: " + ((p.stdout or "") + (p.stderr or ""))[-800:])
+        return out({"ok": True, "removed": pkgs})
+    raise Refused("unknown php action")
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -2456,6 +2655,7 @@ COMMANDS = {
     "f2b": cmd_f2b,
     "htpasswd": cmd_htpasswd,
     "ftp": cmd_ftp,
+    "php": cmd_php,
     "ports": cmd_ports,
     "ssh-logins": cmd_ssh_logins,
     "db-list": cmd_db_list,

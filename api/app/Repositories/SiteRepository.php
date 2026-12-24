@@ -244,6 +244,24 @@ class SiteRepository
         return $result['released_to'] ?? null;
     }
 
+    /** Run the site on PHP $version (null: the server default) and apply the vhost. */
+    public function setPhp(Site $site, ?string $version): void
+    {
+        $before = [$site->php_version, $site->nginx_config];
+        $site->php_version = $version;
+        if ($site->isCustom() && $version) {
+            $site->nginx_config = Site::withPhp((string) $site->nginx_config, $version);
+        }
+        try {
+            $this->helper->call('site-apply', [], $site->helperPayload());
+        } catch (\Throwable $e) {
+            [$site->php_version, $site->nginx_config] = $before;
+            throw $e;
+        }
+        $site->save();
+        Activity::log('site.php', $site->domain, true, 'PHP ' . ($version ?: 'default'));
+    }
+
     /** Put a password file on the site (or take it off, with null) and apply the vhost. */
     public function protect(Site $site, ?string $file): void
     {
@@ -454,6 +472,7 @@ class SiteRepository
                 $this->cloudflare->configured()
                     ? ShowAction::link('Purge Cloudflare cache', route('admin.sites.purge', $site), LucideIcons::Eraser, FormMethods::Post)
                     : null,
+                $site->usesPhp() ? ShowAction::link('PHP ' . ($site->php_version ?: 'default'), "/sites/{$site->id}/php", LucideIcons::Code) : null,
                 ShowAction::link($site->auth_file ? 'Password: ' . (\App\Services\Htpasswd::nameOf($site->auth_file) ?? 'on') : 'Password protection', "/sites/{$site->id}/password", LucideIcons::LockKeyhole),
                 ShowAction::link($site->enabled ? 'Disable' : 'Enable', route('admin.sites.toggle', $site),
                     $site->enabled ? LucideIcons::PowerOff : LucideIcons::Power, FormMethods::Post,

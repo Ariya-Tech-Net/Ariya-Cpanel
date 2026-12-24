@@ -393,3 +393,29 @@ Artisan::command('panel:ftp {--by=}', function (App\Services\ServerHelper $helpe
     $this->info(($ok ? '✔ ' : '✘ ') . $note);
     app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '📂 <b>FTP accounts</b> are on' : '⚠️ <b>FTP setup</b> failed') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr($note, 0, 800)));
 })->purpose('Install or turn on FTP accounts (Pure-FTPd, PureDB)');
+
+Artisan::command('panel:php {--action=} {--php=} {--ext=} {--by=}', function (App\Services\ServerHelper $helper) {
+    // install (or repair) a PHP version with Laravel's extensions, add one extension, or remove a version.
+    App\Services\Activity::as($this->option('by') ? (int) $this->option('by') : null);
+    $action = (string) $this->option('action');
+    $v = (string) $this->option('php');
+    $label = ['install' => "PHP {$v} install", 'ext' => 'PHP ' . $v . ' ' . $this->option('ext'), 'remove' => "PHP {$v} removal"][$action] ?? $action;
+    try {
+        $args = $action === 'ext' ? ['ext', $v, (string) $this->option('ext')] : [$action, $v];
+        $r = $helper->call('php', $args, null, 1800);
+        $ok = true;
+        $note = match ($action) {
+            'install' => 'Ready: ' . ($r['socket'] ?? '') . ($r['copied'] ? '; copied ' . implode(', ', $r['copied']) : '') . ($r['extras'] ? '; also ' . implode(', ', $r['extras']) : ''),
+            'remove' => 'Removed ' . count($r['removed'] ?? []) . ' packages',
+            default => 'Installed',
+        };
+    } catch (Throwable $e) {
+        $ok = false;
+        $note = $e->getMessage();
+    } finally {
+        cache()->forget('panel.php.job');
+    }
+    App\Services\Activity::log('php.' . $action, "PHP {$v}", $ok, $note);
+    $this->info(($ok ? '✔ ' : '✘ ') . $note);
+    app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '🐘 <b>' . e($label) . '</b> done' : '⚠️ <b>' . e($label) . '</b> failed') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr($note, 0, 800)));
+})->purpose('Install a PHP version or extension, or remove a version (apt, in the background)');

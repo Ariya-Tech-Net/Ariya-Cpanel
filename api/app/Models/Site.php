@@ -14,7 +14,7 @@ class Site extends Model
     protected $fillable = [
         'project_id', 'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
         'force_https', 'max_body_mb', 'enabled', 'notes', 'last_error', 'nginx_config', 'imported_from',
-        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir', 'monitor', 'auth_file',
+        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir', 'monitor', 'auth_file', 'php_version',
     ];
 
     protected $hidden = ['git_url'];
@@ -83,8 +83,21 @@ class Site extends Model
             ->reject(fn ($h) => $h === $domain)->values()->all();
         preg_match('/ssl_certificate\s+\/etc\/letsencrypt\/live\/([^\/\s]+)\//', $text, $cert);
         preg_match('/auth_basic_user_file\s+["\']?([^;"\'\s]+)/', $text, $auth);
+        preg_match('#fastcgi_pass\s+unix:(?:/var)?/run/php/php(\d\.\d)-fpm\.sock#', $text, $php);
 
-        return ['aliases' => $hosts, 'ssl' => isset($cert[1]), 'cert_name' => $cert[1] ?? null, 'auth_file' => $auth[1] ?? null];
+        return ['aliases' => $hosts, 'ssl' => isset($cert[1]), 'cert_name' => $cert[1] ?? null, 'auth_file' => $auth[1] ?? null, 'php_version' => $php[1] ?? null];
+    }
+
+    /** Does the site run PHP (a php site, or a custom config that passes to PHP-FPM)? */
+    public function usesPhp(): bool
+    {
+        return $this->type === 'php' || ($this->isCustom() && preg_match('#fastcgi_pass\s+unix:[^;]*php[\d.]*-fpm\.sock#', preg_replace('/#.*$/m', '', (string) $this->nginx_config)));
+    }
+
+    /** A custom config with every PHP-FPM socket switched to $version's. */
+    public static function withPhp(string $config, string $version): string
+    {
+        return preg_replace('#(fastcgi_pass\s+unix:)(?:/var)?/run/php/php[\d.]*-fpm\.sock#', '${1}/run/php/php' . $version . '-fpm.sock', $config);
     }
 
     /**
@@ -146,6 +159,7 @@ class Site extends Model
             'enabled' => $this->enabled,
             'web_dir' => $this->web_dir,
             'auth_file' => $this->isCustom() ? null : $this->auth_file,
+            'php_version' => $this->isCustom() ? null : $this->php_version,
             ...($this->isCustom() ? ['config' => $this->nginx_config] : []),
         ];
     }
