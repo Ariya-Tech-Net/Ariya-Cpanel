@@ -53,8 +53,8 @@ encrypted request and response payloads.
   20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
   usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
   per zone or with `/purge` in the bot.
-- **Push to deploy**: a signed GitHub webhook per project runs its `all.sh` on a push to
-  its branch (queued while another build runs); **promotion** sends the same signed request
+- **Push to deploy**: a GitLab or GitHub webhook per project runs its `all.sh` on a push to
+  one of its branches (e.g. `develop` on UAT, `main,master` on production) (queued while another build runs); **promotion** sends the same signed request
   to another panel, so UAT can deploy a project on production in one click.
 - **Databases**: every MySQL database with size, tables, users and the project using it;
   create a database and its user.

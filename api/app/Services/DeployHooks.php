@@ -24,17 +24,28 @@ class DeployHooks
         return 'sha256=' . hash_hmac('sha256', $body, $secret);
     }
 
+    /** The hook's branches: "main,master" → ['main', 'master']. */
+    public static function branches(DeployHook $hook): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) $hook->branch))));
+    }
+
     /** @return array{0: int, 1: array<string, mixed>} status and JSON body */
     public function receive(DeployHook $hook, Request $request): array
     {
         $body = $request->getContent();
-        $sig = (string) $request->header('X-Hub-Signature-256');
-        if ($sig === '' || ! hash_equals(self::sign($hook->secret, $body), $sig)) {
-            $hook->note('push', 'refused', 'Bad or missing signature — check the secret in the GitHub webhook.');
+        $gitlab = $request->hasHeader('X-Gitlab-Event');
+        $ok = $gitlab
+            // GitLab sends the secret itself in X-Gitlab-Token (over HTTPS).
+            ? hash_equals($hook->secret, (string) $request->header('X-Gitlab-Token'))
+            : ($sig = (string) $request->header('X-Hub-Signature-256')) !== '' && hash_equals(self::sign($hook->secret, $body), $sig);
+        if (! $ok) {
+            $hook->note('push', 'refused', $gitlab ? 'Wrong secret token — check it in the GitLab webhook.' : 'Bad or missing signature — check the secret in the GitHub webhook.');
 
             return [401, ['ok' => false, 'message' => 'bad signature']];
         }
-        $event = $request->header('X-Ariya-Event') === 'promote' ? 'promote' : (string) $request->header('X-GitHub-Event', 'push');
+        $event = $request->header('X-Ariya-Event') === 'promote' ? 'promote'
+            : ($gitlab ? ($request->header('X-Gitlab-Event') === 'Push Hook' ? 'push' : 'other') : (string) $request->header('X-GitHub-Event', 'push'));
         $data = json_decode($body, true) ?: [];
         if ($event === 'ping') {
             $hook->note('ping', 'ok', 'GitHub connected the webhook.');
@@ -50,15 +61,22 @@ class DeployHooks
         $message = null;
         if ($event === 'push') {
             $ref = (string) ($data['ref'] ?? '');
-            if ($ref !== 'refs/heads/' . $hook->branch) {
-                $hook->note('push', 'ignored', "Push to {$ref}, not {$hook->branch}.");
+            $repo = $data['project']['path_with_namespace'] ?? $data['repository']['full_name'] ?? null;
+            if (! in_array(preg_replace('#^refs/heads/#', '', $ref), self::branches($hook), true) || ! str_starts_with($ref, 'refs/heads/')) {
+                $hook->note('push', 'ignored', "Push to {$ref}" . ($repo ? " of {$repo}" : '') . ', not ' . implode(' or ', self::branches($hook)) . '.');
 
-                return [200, ['ok' => true, 'message' => "ignored: not {$hook->branch}"]];
+                return [200, ['ok' => true, 'message' => 'ignored: not ' . implode('/', self::branches($hook))]];
             }
-            $commit = substr((string) ($data['after'] ?? ''), 0, 40) ?: null;
-            $message = trim(strtok((string) ($data['head_commit']['message'] ?? ''), "\n")) ?: null;
-            $by = $data['pusher']['name'] ?? null;
-            $message = trim(($message ?? 'push') . ($by ? " — {$by}" : ''));
+            $commit = substr((string) ($data['checkout_sha'] ?? $data['after'] ?? ''), 0, 40) ?: null;
+            if ($commit === '0000000000000000000000000000000000000000') {
+                $hook->note('push', 'ignored', "Branch {$ref} was deleted.");
+
+                return [200, ['ok' => true, 'message' => 'ignored: branch deleted']];
+            }
+            $last = $data['head_commit']['message'] ?? (is_array($data['commits'] ?? null) && $data['commits'] ? end($data['commits'])['message'] ?? '' : '');
+            $message = trim(strtok((string) $last, "\n")) ?: null;
+            $by = $data['pusher']['name'] ?? $data['user_name'] ?? null;
+            $message = trim(($repo ? basename($repo) . ': ' : '') . ($message ?? 'push') . ($by ? " — {$by}" : ''));
         } elseif ($event === 'promote') {
             $commit = substr((string) ($data['commit'] ?? ''), 0, 40) ?: null;
             $message = 'Promoted from ' . mb_substr((string) ($data['from'] ?? 'another panel'), 0, 100);

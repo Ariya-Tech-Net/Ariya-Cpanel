@@ -62,7 +62,7 @@ class DeployHookRepository
     {
         $head = app(DeployHooks::class)->head($h);
 
-        return DynamicShow::make($h->project, 'Push to deploy · branch ' . $h->branch, LucideIcons::Webhook)
+        return DynamicShow::make($h->project, 'Push to deploy · ' . implode(' or ', DeployHooks::branches($h)), LucideIcons::Webhook)
             ->actions(array_values(array_filter([
                 ShowAction::link('Edit', "/deploy-hooks/{$h->id}/edit", LucideIcons::Pen),
                 ShowAction::link('Deploy now', route('admin.hooks.run', $h), LucideIcons::Rocket, FormMethods::Post, TailwindClasses::TextSuccess),
@@ -71,10 +71,11 @@ class DeployHookRepository
                 ShowAction::link('Remove hook', route('admin.hooks.destroy', $h), LucideIcons::Trash2, FormMethods::Delete, TailwindClasses::TextDanger),
                 ShowAction::link('All projects', '/deploy-hooks', LucideIcons::ArrowLeft),
             ])))
-            ->section(KeyValueSection::make('GitHub webhook', LucideIcons::Github)->addMany([
-                ShowField::text('Payload URL', $h->url())->colSpan(2),
+            ->section(KeyValueSection::make('Webhook', LucideIcons::Webhook)->addMany([
+                ShowField::text('URL', $h->url())->colSpan(2),
                 ShowField::text('Secret', $h->secret)->colSpan(2),
-                ShowField::text('Set it up', 'GitHub → the repository → Settings → Webhooks → Add webhook. Paste the Payload URL and the Secret, choose Content type application/json and "Just the push event", then Add webhook. GitHub sends a ping: the last event below turns to "ping · ok".')->colSpan(2),
+                ShowField::text('GitLab', 'The project → Settings → Webhooks → Add new webhook. URL: the URL above. Secret token: the Secret above. Trigger: Push events (optionally "Wildcard pattern" ' . implode(', ', DeployHooks::branches($h)) . '). Keep SSL verification on, then Add webhook. Every repository this all.sh deploys (api, nuxt…) can use the same URL and secret. Careful: GitLab\'s Test → Push events button sends a real push, so it deploys.')->colSpan(2),
+                ShowField::text('GitHub', 'The repository → Settings → Webhooks → Add webhook. Payload URL and Secret from above, Content type application/json, "Just the push event". GitHub sends a ping: the last event turns to "ping · ok".')->colSpan(2),
             ]))
             ->section(KeyValueSection::make('Last event', LucideIcons::Activity)->addMany([
                 ShowField::text('When', $h->last_at ? $h->last_at->format('D j M H:i:s') . ' (' . $h->last_at->diffForHumans() . ')' : 'Nothing received yet'),
@@ -93,7 +94,7 @@ class DeployHookRepository
     public function form(DeployHook $h): DynamicForm
     {
         return DynamicForm::make(route('admin.hooks.update', $h), "/deploy-hooks/{$h->id}")->method(FormMethods::Put)->title('Edit ' . $h->project)->actionButton('Save')->addMany([
-            DynamicInput::text('branch', 'Branch')->value($h->branch)->required()->helper('Only pushes to this branch deploy.'),
+            DynamicInput::text('branch', 'Branches')->value($h->branch)->required()->helper('Only pushes to these branches deploy. Several: main,master'),
             DynamicInput::boolean('enabled', 'Deploy on push')->value($h->enabled)->optional(),
             DynamicInput::text('promote_url', 'Promote to: hook URL on the other panel')->value($h->promote_url)->optional()->colSpan(2)
                 ->helper('e.g. https://api-cpanel.example.com/api/hooks/deploy/… (the Payload URL on that panel\'s hook page)'),

@@ -68,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 13
+HELPER_VERSION = 14
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -2085,7 +2085,20 @@ def cmd_f2b(args):
                          "[sshd]\nenabled = true\nport = " + port + "\nmaxretry = 5\nfindtime = 10m\nbantime = 1d\n"
                          "bantime.increment = true\nbantime.maxtime = 4w\nignoreip = 127.0.0.1/8 ::1\n", mode=0o644)
         f2b("reload", timeout=60)
-        return out({"ok": True, "hardened": os.path.exists(path)})
+        # A jail that ran on another port (the default 22 while sshd listens elsewhere) leaves its
+        # iptables hook behind on that port, so bans would never block SSH. Drop such stale hooks.
+        want = port if port.isdigit() else "22"
+        stale = 0
+        if shutil.which("iptables"):
+            code, rules = run(["iptables", "-S", "INPUT"], timeout=20)
+            for line in rules.splitlines() if code == 0 else []:
+                m = re.match(r"^-A (INPUT .*--dports (\S+) -j f2b-sshd)$", line)
+                if m and m.group(2) != want:
+                    run(["iptables", "-D"] + m.group(1).split(), timeout=20)
+                    stale += 1
+        if stale:
+            run(["systemctl", "restart", "fail2ban"], timeout=60)
+        return out({"ok": True, "hardened": os.path.exists(path), "stale_rules_removed": stale})
     raise Refused("usage: f2b status | ban <jail> <ip> | unban <jail> <ip> | harden [off]")
 
 

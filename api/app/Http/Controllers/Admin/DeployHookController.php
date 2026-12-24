@@ -29,7 +29,8 @@ class DeployHookController extends Controller
     public function store(Request $request, DeployScripts $scripts): JsonResponse
     {
         $script = $scripts->find((string) $request->query('script')) ?? abort(404, 'No such deploy script.');
-        $hook = DeployHook::query()->firstOrCreate(['script_id' => $script['id']], ['project' => $script['project'], 'branch' => $this->branch($script['dir'])]);
+        $hook = DeployHook::query()->firstOrCreate(['script_id' => $script['id']], ['project' => $script['project'],
+            'branch' => trim((string) config('panel.deploy_branches')) ?: $this->branch($script['dir'])]);
         Activity::log('hook.create', $hook->project);
 
         return response()->json(['message' => 'Hook ready. Add it to the GitHub repository as shown below.', 'redirect_to' => "/deploy-hooks/{$hook->id}"]);
@@ -37,12 +38,12 @@ class DeployHookController extends Controller
 
     public function update(Request $request, DeployHook $hook): JsonResponse
     {
-        $data = $request->validate(['branch' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._\/-]+$/'], 'enabled' => 'boolean',
+        $data = $request->validate(['branch' => ['required', 'string', 'max:200', 'regex:/^\s*[A-Za-z0-9._\/-]+(\s*,\s*[A-Za-z0-9._\/-]+)*\s*$/'], 'enabled' => 'boolean',
             'promote_url' => ['nullable', 'url:https', 'max:500'], 'promote_secret' => 'nullable|string|max:200']);
         if (($data['promote_url'] ?? null) === $hook->url()) {
             return response()->json(['message' => 'That is this hook\'s own URL — use the other panel\'s.'], 422);
         }
-        $hook->fill(['branch' => $data['branch'], 'enabled' => $request->boolean('enabled'), 'promote_url' => $data['promote_url'] ?? null]);
+        $hook->fill(['branch' => implode(',', array_map('trim', explode(',', $data['branch']))), 'enabled' => $request->boolean('enabled'), 'promote_url' => $data['promote_url'] ?? null]);
         if (! empty($data['promote_secret'])) {
             $hook->promote_secret = $data['promote_secret'];
         }

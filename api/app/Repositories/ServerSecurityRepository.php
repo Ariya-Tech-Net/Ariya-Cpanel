@@ -72,7 +72,7 @@ class ServerSecurityRepository
                 ShowField::badge('SSH protection', ! $ssh ? 'No sshd jail' : ($f['hardened'] ? 'Hardened' : 'Default'), ! $ssh ? BadgeColor::Red : ($f['hardened'] ? BadgeColor::Green : BadgeColor::Amber)),
                 $ssh ? ShowField::text('SSH rule', "{$ssh['maxretry']} failures in a row → banned for " . self::duration($ssh['bantime'] ?? 600)
                     . ($f['hardened'] ? ', longer each time it comes back (up to 4 weeks).' : '. "Harden SSH jail" makes it a day, growing for repeat offenders.')) : null,
-                $ssh ? ShowField::text('Failed SSH logins blocked so far', number_format($ssh['failed_total']) . ' attempts · ' . number_format($ssh['banned_total']) . ' bans') : null,
+                $ssh ? ShowField::text('Failed SSH logins since fail2ban started', number_format($ssh['failed_total']) . ' attempts · ' . number_format($ssh['banned_total']) . ' bans') : null,
             ]))));
             $show->section(TableSection::make('Jails', LucideIcons::ShieldCheck)->columns([
                 ShowColumn::make('name', 'Jail'), ShowColumn::make('rule', 'Rule'), ShowColumn::make('failed', 'Failing now'), ShowColumn::make('banned', 'Banned now'), ShowColumn::make('total', 'Bans so far'),

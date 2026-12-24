@@ -17,7 +17,7 @@ return [
         'mode' => env('PANEL_HELPER_MODE', 'sudo'),
         'path' => env('PANEL_HELPER_PATH', '/usr/local/sbin/cpanel-helper'),
         // HELPER_VERSION in server/cpanel-helper that this code expects.
-        'version' => 13,
+        'version' => 14,
     ],
 
     // Public IPv4 of this server: the A records the panel creates and the SPF ip4.
@@ -45,6 +45,9 @@ return [
     // The panel user's pm2 (Services → Node apps). deploy.sh fills these in.
     // Folders whose projects' all.sh deploy scripts the panel lists (comma-separated).
     // Empty: the folder the panel is installed in (e.g. /var/www/sites) and sites_root.
+    // Branches a new push-to-deploy hook watches (comma-separated). Empty: the branch checked out.
+    'deploy_branches' => env('PANEL_DEPLOY_BRANCHES', ''),
+
     'scripts' => [
         'roots' => array_filter(explode(',', (string) env('PANEL_SCRIPT_ROOTS', ''))),
     ],

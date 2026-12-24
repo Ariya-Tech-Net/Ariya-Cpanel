@@ -181,18 +181,20 @@
       "id": "push-to-deploy",
       "title": "Push to deploy",
       "image": "deploy-hook.png",
-      "intro": "Domains → Push to deploy runs a project's all.sh each time you push to its branch on GitHub. You don't have to sign in to the server.",
+      "intro": "Domains → Push to deploy runs a project's all.sh each time you push to one of its branches on GitLab or GitHub. You don't have to sign in to the server.",
       "steps": [
         "Open Domains → Push to deploy. Every project with an all.sh is listed. Click + on its row to turn on its hook.",
-        "The hook's page shows a Payload URL and a Secret. In GitHub open the repository → Settings → Webhooks → Add webhook. Paste both, choose Content type application/json and Just the push event, then click Add webhook.",
-        "GitHub sends a test ping. Last event on the hook's page turns to ping · ok.",
-        "Push to the branch shown (Edit to change it). The panel checks GitHub's signature and starts all.sh. Telegram tells you, and the run's log is in Deploy scripts.",
+        "The hook's page shows a URL and a Secret. In GitLab open the project → Settings → Webhooks → Add new webhook. Paste the URL, put the Secret in Secret token, tick Push events, keep SSL verification on, and click Add webhook.",
+        "If the all.sh deploys several repositories (api and nuxt), add the same webhook, with the same URL and secret, to each of them.",
+        "Push to one of the branches shown in the title (Edit → Branches changes them, e.g. develop on UAT, main,master on production). The panel checks the secret and starts all.sh. Telegram tells you, and the run's log is in Deploy scripts.",
         "Click Deploy now to run it without a push."
       ],
       "tips": [
-        "Only signed pushes to that one branch run anything. Pushes to other branches show as ignored.",
+        "Only pushes with the right secret, to one of the listed branches, run anything. Other branches show as ignored on the hook's page.",
+        "GitLab's Test → Push events button sends a real push, so it starts a deploy.",
+        "On GitHub: Settings → Webhooks → Add webhook, Content type application/json, Just the push event. GitHub's ping shows as ping · ok.",
         "Builds run one at a time. A push that arrives during another build waits and starts right after.",
-        "New secret makes the old one stop working. Paste the new one into GitHub."
+        "New secret makes the old one stop working. Paste the new one into every webhook that uses it."
       ]
     },
     {
@@ -717,16 +719,16 @@
       "a": "The Cloudflare token saved in Settings needs Zone → Cache Purge. Edit the token at dash.cloudflare.com → My Profile → API Tokens, add the permission, and try again — the token value stays the same."
     },
     {
-      "q": "GitHub says the webhook failed with 401.",
-      "a": "The secret in GitHub does not match the hook's. Open Domains → Push to deploy → the project, copy the Secret again, and paste it into the GitHub webhook (Edit → Secret)."
-    },
-    {
       "q": "I pushed but nothing deployed.",
       "a": "Open the project's hook page and look at Last event. ignored means the push was to another branch. queued means it waits for another build. If nothing arrived, check Recent Deliveries in the GitHub webhook."
     },
     {
       "q": "I locked myself out of SSH by failing the password.",
       "a": "fail2ban banned your IP. Sign in to the panel, open Security → Firewall, and click the open lock next to your IP."
+    },
+    {
+      "q": "GitLab or GitHub says the webhook failed with 401.",
+      "a": "The secret in the webhook does not match the hook's. Open Domains → Push to deploy → the project, copy the Secret again, and paste it into the webhook (GitLab: Secret token; GitHub: Secret)."
     }
   ]
 }

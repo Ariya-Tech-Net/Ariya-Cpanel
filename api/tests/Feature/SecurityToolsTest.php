@@ -96,4 +96,33 @@ class SecurityToolsTest extends TestCase
         $this->getJson('/api/admin/dynamic-page?path=' . urlencode("/deploy-hooks/{$hook->id}"))->assertOk()->assertSee($hook->uuid);
         $this->assertStringNotContainsString('other-secret', json_encode($this->getJson('/api/admin/dynamic-page?path=' . urlencode("/deploy-hooks/{$hook->id}/edit"))->json()));
     }
+
+    public function test_gitlab_push_and_branch_lists(): void
+    {
+        $state = storage_path('app/deploy-scripts.json');
+        $saved = is_file($state) ? file_get_contents($state) : null;
+        @unlink($state);
+        $this->beforeApplicationDestroyed(fn () => $saved === null ? @unlink($state) : file_put_contents($state, $saved));
+
+        config(['panel.deploy_branches' => 'main,master']);
+        $script = app(\App\Services\DeployScripts::class)->list()[1];
+        $this->postJson('/api/admin/deploy-hooks?script=' . $script['id'])->assertOk();
+        $hook = \App\Models\DeployHook::query()->firstOrFail();
+        $this->assertSame('main,master', $hook->branch);
+        $url = '/api/hooks/deploy/' . $hook->uuid;
+        $push = fn (string $branch) => json_encode(['object_kind' => 'push', 'ref' => "refs/heads/{$branch}", 'checkout_sha' => str_repeat('b', 40),
+            'user_name' => 'Dev', 'project' => ['path_with_namespace' => 'group/shop-api'], 'commits' => [['message' => "First\n"], ['message' => "Add invoices\n\nmore"]]]);
+        $send = fn (string $token, string $body) => $this->call('POST', $url, [], [], [], ['HTTP_X_GITLAB_EVENT' => 'Push Hook', 'HTTP_X_GITLAB_TOKEN' => $token, 'CONTENT_TYPE' => 'application/json'], $body);
+
+        $send('wrong', $push('main'))->assertStatus(401);
+        $send($hook->secret, $push('develop'))->assertOk()->assertSee('ignored');
+        $send($hook->secret, $push('master'))->assertStatus(202);
+        $hook->refresh();
+        $this->assertSame('shop-api: Add invoices — Dev', $hook->last_message);
+        $this->assertSame(str_repeat('b', 40), $hook->last_commit);
+
+        $this->putJson("/api/admin/deploy-hooks/{$hook->id}", ['branch' => 'develop', 'enabled' => true])->assertOk();
+        $this->putJson("/api/admin/deploy-hooks/{$hook->id}", ['branch' => 'bad branch!', 'enabled' => true])->assertStatus(422);
+        $this->assertSame('develop', $hook->fresh()->branch);
+    }
 }
