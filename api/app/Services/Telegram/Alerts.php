@@ -31,7 +31,7 @@ class Alerts
         if (! $this->tg->configured()) {
             return [];
         }
-        $alerts = [...$this->certificates(), ...$this->services(), ...$this->apps(), ...$this->disk(), ...$this->update()];
+        $alerts = [...$this->certificates(), ...$this->services(), ...$this->apps(), ...$this->disk(), ...$this->load(), ...$this->packages(), ...$this->update()];
         foreach ($alerts as [$html, $keyboard]) {
             $this->tg->notifyAdmins($html, $keyboard);
         }
@@ -112,11 +112,61 @@ class Alerts
     private function disk(): array
     {
         $disk = $this->server->liveStatus()['disk'] ?? null;
-        if (! $disk || ($disk['percent'] ?? 0) < 90 || ! $this->once('disk.' . now()->toDateString())) {
+        if (! $disk || ($disk['percent'] ?? 0) < app(\App\Repositories\HealthRepository::class)->limit('alert_disk') || ! $this->once('disk.' . now()->toDateString())) {
             return [];
         }
 
         return [['💽 <b>Disk ' . round($disk['percent']) . '% full</b> — ' . number_format($disk['free'] / 1024 ** 3, 1) . ' GB left on ' . Telegram::e($disk['path']) . '.', null]];
+    }
+
+    /** CPU or memory above its limit for the set minutes (from the per-minute samples); and back to normal. */
+    private function load(): array
+    {
+        $health = app(\App\Repositories\HealthRepository::class);
+        $metrics = app(\App\Services\Metrics::class);
+        $minutes = $health->limit('alert_minutes');
+        $out = [];
+        foreach (['cpu' => ['CPU', 'alert_cpu'], 'mem' => ['Memory', 'alert_mem']] as $col => [$label, $key]) {
+            $avg = $metrics->average($col, $minutes);
+            if ($avg === null) {
+                continue;
+            }
+            $high = $avg >= $health->limit($key);
+            $was = Cache::get("tg.high.{$col}", false);
+            Cache::forever("tg.high.{$col}", $high);
+            if ($high && ! $was) {
+                $out[] = ['🔥 <b>' . $label . ' at ' . round($avg) . '%</b> on average for ' . $minutes . ' minutes (limit ' . $health->limit($key) . '%).'
+                    . ($col === 'mem' ? ' If it reaches 100%, Linux starts killing processes.' : ' Sites may be slow.'),
+                    [[['text' => '📈 Server graphs', 'url' => config('panel.ui_url') . '/metrics'], ['text' => '🟢 Node apps', 'callback_data' => 'apps']]]];
+            } elseif (! $high && $was) {
+                $out[] = ['🟢 ' . $label . ' is back to normal (' . round($avg) . '%).', null];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Once a day: is the apt list worth a look (security fixes waiting, a restart needed)? */
+    private function packages(): array
+    {
+        if (config('panel.helper.mode') === 'fake' || ! Cache::add('tg.apt.checked', true, now()->addDay())) {
+            return [];
+        }
+        try {
+            $s = app(\App\Repositories\HealthRepository::class)->packagesStatus();
+        } catch (\Throwable) {
+            return [];
+        }
+        $security = count(array_filter($s['packages'] ?? [], fn ($p) => $p['security']));
+        $lines = [];
+        if ($security && $this->once('apt.' . now()->format('o-W'))) {
+            $lines[] = "📦 <b>{$security} security " . ($security === 1 ? 'update' : 'updates') . '</b> waiting for this server.';
+        }
+        if (($s['reboot'] ?? false) && $this->once('reboot.' . now()->format('o-W'))) {
+            $lines[] = '🔄 <b>A restart is needed</b> to finish earlier updates (' . Telegram::e(implode(', ', array_slice($s['reboot_for'] ?? [], 0, 3)) ?: 'kernel') . ').';
+        }
+
+        return $lines ? [[implode("\n", $lines), [[['text' => '📦 System updates', 'url' => config('panel.ui_url') . '/packages']]]]] : [];
     }
 
     private function update(): array

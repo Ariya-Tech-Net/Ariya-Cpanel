@@ -419,3 +419,78 @@ Artisan::command('panel:php {--action=} {--php=} {--ext=} {--by=}', function (Ap
     $this->info(($ok ? '✔ ' : '✘ ') . $note);
     app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '🐘 <b>' . e($label) . '</b> done' : '⚠️ <b>' . e($label) . '</b> failed') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr($note, 0, 800)));
 })->purpose('Install a PHP version or extension, or remove a version (apt, in the background)');
+
+// ---- Server graphs, app errors, system updates, restore tests ----------------------
+Artisan::command('panel:metrics', function (App\Services\Metrics $metrics) {
+    $metrics->record();
+})->purpose('Record CPU, memory, disk, load and traffic (one sample a minute, kept 8 days)');
+Schedule::command('panel:metrics')->everyMinute()->withoutOverlapping(2)->runInBackground();
+
+Artisan::command('panel:log-watch', function (App\Services\AppErrors $errors) {
+    foreach ([...$errors->scan(), ...(now()->minute % 10 === 3 ? $errors->flush() : [])] as $line) {
+        $this->line($line);
+    }
+})->purpose('Watch the hosted Laravel apps\' logs for errors and tell Telegram');
+Schedule::command('panel:log-watch')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
+Artisan::command('panel:apt {--action=} {--by=}', function (App\Services\ServerHelper $helper) {
+    App\Services\Activity::as($this->option('by') ? (int) $this->option('by') : null);
+    $action = (string) $this->option('action');
+    try {
+        $r = $action === 'refresh' ? $helper->call('apt', ['refresh'], null, 1200) : $helper->call('apt', ['upgrade', $action], null, 3700);
+        $ok = true;
+        $note = $action === 'refresh'
+            ? count(array_filter($r['packages'], fn ($p) => $p['security'])) . ' security and ' . count($r['packages']) . ' updates in all waiting'
+            : count($r['upgraded']) . ' packages updated' . ($r['upgraded'] ? ': ' . implode(', ', array_slice($r['upgraded'], 0, 12)) . (count($r['upgraded']) > 12 ? '…' : '') : '')
+                . ($r['reboot'] ? '. A restart is needed for the new kernel or libraries.' : '.');
+    } catch (Throwable $e) {
+        [$ok, $note] = [false, $e->getMessage()];
+    } finally {
+        cache()->forget('panel.apt.job');
+    }
+    App\Services\Activity::log('apt.' . $action, 'System updates', $ok, $note);
+    $this->info(($ok ? '✔ ' : '✘ ') . $note);
+    if ($action !== 'refresh' || ! $ok) {
+        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '📦 <b>System updates</b> done' : '⚠️ <b>System updates</b> failed') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr($note, 0, 900)));
+    }
+})->purpose('Check for or install Ubuntu package updates (in the background)');
+
+Artisan::command('panel:backup-verify {--file=} {--by=}', function (App\Services\ServerHelper $helper) {
+    App\Services\Activity::as($this->option('by') ? (int) $this->option('by') : null);
+    $results = cache('backup.verify', []);
+    try {
+        if ($file = (string) $this->option('file')) {
+            $files = [$file];
+        } else {
+            // The newest archive of each kind, per project.
+            $files = collect($helper->call('backup-list')['files'] ?? [])->pluck('file')
+                ->groupBy(fn ($f) => preg_replace('#^[^/]+/#', '', $f))->map(fn ($g) => $g->sort()->last())->values()->all();
+        }
+        $lines = [];
+        $failed = 0;
+        foreach ($files as $f) {
+            try {
+                $r = $helper->call('backup-verify', [$f], null, 7200);
+                $note = $r['kind'] === 'database' ? "loads: {$r['tables']} tables, " . number_format($r['rows']) . " rows ({$r['seconds']} s)" : "readable: {$r['files']} files ({$r['seconds']} s)";
+                $results[$f] = ['ok' => true, 'note' => $note, 'at' => now()->toIso8601String()];
+            } catch (Throwable $e) {
+                $failed++;
+                $note = $e->getMessage();
+                $results[$f] = ['ok' => false, 'note' => mb_substr($note, 0, 500), 'at' => now()->toIso8601String()];
+            }
+            $lines[] = ($results[$f]['ok'] ? '✅ ' : '❌ ') . basename($f) . ' — ' . $results[$f]['note'];
+            $this->line(end($lines));
+        }
+        $ok = $failed === 0;
+    } catch (Throwable $e) {
+        [$ok, $lines] = [false, [$e->getMessage()]];
+    } finally {
+        cache()->forget('panel.verify.job');
+    }
+    cache()->forever('backup.verify', array_slice($results, -300, null, true));
+    App\Services\Activity::log('backup.verify', $this->option('file') ?: 'latest backups', $ok, implode("\n", $lines) ?: 'No backups to test');
+    if ($lines) {
+        app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '🧪 <b>Restore test passed</b>' : '⚠️ <b>Restore test failed</b>') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr(implode("\n", $lines), 0, 3000)));
+    }
+})->purpose('Test backups: load each dump into a throwaway database, read each archive');
+Schedule::command('panel:backup-verify')->weeklyOn(0, '05:40')->withoutOverlapping(240)->runInBackground();

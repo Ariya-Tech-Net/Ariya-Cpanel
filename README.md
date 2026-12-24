@@ -53,6 +53,11 @@ encrypted request and response payloads.
   20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
   usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
   per zone or with `/purge` in the bot.
+- **Server graphs and alerts**: CPU, memory, disk, load and traffic over 24 h / 7 days;
+  Telegram warns past your limits.
+- **App errors**: new errors from every Laravel app's log go to Telegram (grouped, never a flood).
+- **System updates**: security and other Ubuntu updates, installed from the panel.
+- **Restore tests**: backups are loaded into a throwaway database every week to prove they work.
 - **PHP versions**: install 7.4–8.5 with Laravel's extensions (Ondřej Surý's packages); each
   site picks its version; set the command-line default.
 - **Password protection**: password files (`/etc/nginx/.htpasswd-<name>`) with their users; pick one per site,
@@ -114,7 +119,7 @@ sudo. Run the panel under a user you trust with the server, as you would with cP
 
 ```bash
 # 1. Get the code (as the user that will run the panel — not root)
-git clone https://github.com/Ariya-Tech/Ariya-CPanel.git /var/www/sites/cpanel
+git clone https://github.com/Ariya-Tech-Net/Ariya-Cpanel.git /var/www/sites/cpanel
 cd /var/www/sites/cpanel
 
 # 2. Settings: domain, panel user, certbot email, DynamicUI credentials

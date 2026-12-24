@@ -137,6 +137,28 @@ class FakeHelper
         return ['ok' => true, 'user' => $user];
     }
 
+    private function apt(array $args): array
+    {
+        $done = Cache::get('fake.apt.done', []);
+        $pkgs = array_values(array_filter([
+            ['name' => 'openssl', 'source' => 'jammy-updates,jammy-security', 'version' => '3.0.2-0ubuntu1.19', 'from' => '3.0.2-0ubuntu1.18', 'security' => true],
+            ['name' => 'libssl3', 'source' => 'jammy-updates,jammy-security', 'version' => '3.0.2-0ubuntu1.19', 'from' => '3.0.2-0ubuntu1.18', 'security' => true],
+            ['name' => 'nginx', 'source' => 'jammy-updates,jammy-security', 'version' => '1.18.0-6ubuntu14.6', 'from' => '1.18.0-6ubuntu14.5', 'security' => true],
+            ['name' => 'linux-image-generic', 'source' => 'jammy-updates', 'version' => '5.15.0.130.128', 'from' => '5.15.0.127.125', 'security' => false],
+            ['name' => 'curl', 'source' => 'jammy-updates', 'version' => '7.81.0-1ubuntu1.20', 'from' => '7.81.0-1ubuntu1.19', 'security' => false],
+            ['name' => 'tzdata', 'source' => 'jammy-updates', 'version' => '2024b-0ubuntu0.22.04.1', 'from' => '2024a-0ubuntu0.22.04', 'security' => false],
+        ], fn ($p) => ! in_array($p['name'], $done, true)));
+        if (($args[0] ?? '') === 'upgrade') {
+            $up = array_column(array_filter($pkgs, fn ($p) => ($args[1] ?? '') === 'all' || $p['security']), 'name');
+            Cache::forever('fake.apt.done', [...$done, ...$up]);
+
+            return ['ok' => true, 'upgraded' => $up, 'left' => [], 'reboot' => true];
+        }
+
+        return ['ok' => true, 'packages' => $pkgs, 'checked_at' => now()->subHours(3)->timestamp, 'reboot' => true, 'reboot_for' => ['linux-image-5.15.0-127-generic'],
+            'held' => [], 'os' => 'Ubuntu 22.04.5 LTS', 'kernel' => '5.15.0-127-generic', 'unattended' => true];
+    }
+
     private function php(array $args): array
     {
         $base = ['bcmath', 'ctype', 'curl', 'dom', 'fileinfo', 'filter', 'gd', 'hash', 'intl', 'mbstring', 'openssl', 'pcre', 'pdo', 'pdo_mysql', 'pdo_sqlite', 'readline', 'session', 'soap', 'tokenizer', 'xml', 'zip', 'zend opcache'];
@@ -222,6 +244,10 @@ class FakeHelper
             'htpasswd' => $this->htpasswd($args[0] ?? 'list', $input ?? []),
             'ftp' => $this->ftp($args[0] ?? 'status', $input ?? []),
             'php' => $this->php($args),
+            'apt' => $this->apt($args),
+            'backup-verify' => str_contains($args[0] ?? '', '.db.')
+                ? ['ok' => true, 'kind' => 'database', 'file' => $args[0], 'tables' => 42, 'rows' => 18311, 'seconds' => 3.4]
+                : ['ok' => true, 'kind' => 'files', 'file' => $args[0] ?? '', 'entries' => 1290, 'files' => 1187, 'seconds' => 1.2],
             'f2b' => match ($args[0] ?? 'status') {
                 'status' => ['ok' => true, 'installed' => true, 'hardened' => Cache::get('fake.f2b.hardened', false), 'jails' => [
                     ['name' => 'sshd', 'failed_now' => 3, 'failed_total' => 18_432, 'banned_now' => count(Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99'])), 'banned_total' => 412,

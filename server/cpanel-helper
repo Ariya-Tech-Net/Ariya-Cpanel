@@ -27,6 +27,7 @@ import pwd
 import re
 import shutil
 import socket
+import random
 import subprocess
 import sys
 import tempfile
@@ -69,7 +70,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 16
+HELPER_VERSION = 17
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -2621,6 +2622,113 @@ def cmd_php(args):
     raise Refused("unknown php action")
 
 
+# --------------------------------------------------------------------------
+# System packages (apt): what can be upgraded, security fixes, reboot needed
+# --------------------------------------------------------------------------
+APT_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,100}$")
+
+
+def apt_env():
+    return dict(os.environ, DEBIAN_FRONTEND="noninteractive", NEEDRESTART_MODE="a", LC_ALL="C")
+
+
+def apt_upgradable():
+    code, output = run(["apt", "list", "--upgradable"], timeout=120)
+    pkgs = []
+    for line in output.splitlines():
+        m = re.match(r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)\s+\[upgradable from:\s*([^\]]+)\]", line)
+        if m:
+            pkgs.append({"name": m.group(1), "source": m.group(2), "version": m.group(3), "from": m.group(5).strip(),
+                         "security": "-security" in m.group(2)})
+    return pkgs
+
+
+def cmd_apt(args):
+    """status | refresh | upgrade security|all"""
+    action = args[0] if args else "status"
+    if not shutil.which("apt-get"):
+        raise Refused("this server has no apt")
+    if action == "refresh":
+        p = subprocess.run(["apt-get", "update", "-q"], capture_output=True, text=True, timeout=900, env=apt_env())
+        if p.returncode != 0:
+            raise Refused("apt-get update failed: " + ((p.stdout or "") + (p.stderr or ""))[-800:])
+        action = "status"
+    if action == "status":
+        stamp = None
+        for f in ("/var/lib/apt/periodic/update-success-stamp", "/var/cache/apt/pkgcache.bin", "/var/lib/apt/lists"):
+            if os.path.exists(f):
+                stamp = int(os.path.getmtime(f))
+                break
+        reboot = os.path.exists("/var/run/reboot-required")
+        why = []
+        if os.path.isfile("/var/run/reboot-required.pkgs"):
+            why = sorted(set(l.strip() for l in open("/var/run/reboot-required.pkgs") if l.strip()))
+        held = []
+        code, output = run(["apt-mark", "showhold"], timeout=30)
+        if code == 0:
+            held = [l.strip() for l in output.splitlines() if l.strip()]
+        osr = open("/etc/os-release").read() if os.path.isfile("/etc/os-release") else ""
+        m = re.search(r'^PRETTY_NAME="?([^"\n]+)', osr, re.M)
+        return out({"ok": True, "packages": apt_upgradable(), "checked_at": stamp, "reboot": reboot, "reboot_for": why, "held": held,
+                    "os": m.group(1) if m else None, "kernel": os.uname().release,
+                    "unattended": os.path.exists("/etc/apt/apt.conf.d/20auto-upgrades") and "\"1\"" in open("/etc/apt/apt.conf.d/20auto-upgrades").read()})
+    if action == "upgrade":
+        which = args[1] if len(args) > 1 else "security"
+        if which not in ("security", "all"):
+            raise Refused("upgrade security or all")
+        subprocess.run(["apt-get", "update", "-q"], capture_output=True, text=True, timeout=900, env=apt_env())
+        pkgs = [x["name"] for x in apt_upgradable() if which == "all" or x["security"]]
+        pkgs = [x for x in pkgs if APT_PKG_RE.match(x)]
+        if not pkgs:
+            return out({"ok": True, "upgraded": [], "reboot": os.path.exists("/var/run/reboot-required")})
+        # Only what is installed already; never removes a package, keeps changed config files.
+        p = subprocess.run(["apt-get", "install", "--only-upgrade", "-y", "-q", "-o", "Dpkg::Options::=--force-confold",
+                            "-o", "Dpkg::Options::=--force-confdef"] + pkgs, capture_output=True, text=True, timeout=3600, env=apt_env())
+        if p.returncode != 0:
+            raise Refused("apt-get failed: " + ((p.stdout or "") + (p.stderr or ""))[-1200:])
+        left = [x["name"] for x in apt_upgradable() if which == "all" or x["security"]]
+        return out({"ok": True, "upgraded": [x for x in pkgs if x not in left], "left": left, "reboot": os.path.exists("/var/run/reboot-required")})
+    raise Refused("unknown apt action")
+
+
+def cmd_backup_verify(args):
+    """backup-verify <stamp/file>: load a database dump into a throwaway database (then drop it),
+    or read a files archive end to end. Nothing live is touched."""
+    if not args:
+        raise Refused("usage: backup-verify <stamp/file>")
+    path = backup_file(args[0])
+    base = os.path.basename(path)
+    started = time.time()
+    code, _ = run(["gzip", "-t", path], timeout=3600)
+    if code != 0:
+        raise Refused("the archive is damaged (gzip -t failed)")
+    if re.fullmatch(r"(.+)\.db\.([A-Za-z0-9_-]{1,64})\.sql\.gz", base):
+        tmp = "ariya_verify_" + "".join(random.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(10))
+        sql(f"CREATE DATABASE `{tmp}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+        try:
+            gz = subprocess.Popen(["gunzip", "-c", path], stdout=subprocess.PIPE)
+            p = subprocess.run(mysql_base() + ["--default-character-set=utf8mb4", tmp], stdin=gz.stdout, capture_output=True, text=True, timeout=7200)
+            gz.wait(timeout=60)
+            if p.returncode != 0:
+                raise Refused("the dump does not load: " + (p.stderr or "").strip()[-800:])
+            rows = sql(f"SELECT table_name, COALESCE(table_rows, 0) FROM information_schema.tables WHERE table_schema = '{tmp}'", timeout=120)
+            counted = 0
+            for name, _ in rows[:400]:
+                if re.fullmatch(r"[A-Za-z0-9_$]{1,64}", name):
+                    counted += int(sql(f"SELECT COUNT(*) FROM `{tmp}`.`{name}`", timeout=300)[0][0])
+        finally:
+            sql(f"DROP DATABASE IF EXISTS `{tmp}`", timeout=600)
+        return out({"ok": True, "kind": "database", "file": args[0], "tables": len(rows), "rows": counted, "seconds": round(time.time() - started, 1)})
+    if base.endswith(".files.tar.gz"):
+        code, listing = run(["tar", "-tzf", path], timeout=3600)
+        if code != 0:
+            raise Refused("the archive cannot be read: " + listing.strip()[-500:])
+        names = [l for l in listing.splitlines() if l.strip()]
+        return out({"ok": True, "kind": "files", "file": args[0], "entries": len(names), "files": sum(1 for n in names if not n.endswith("/")),
+                    "seconds": round(time.time() - started, 1)})
+    raise Refused("not a backup archive")
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -2656,6 +2764,8 @@ COMMANDS = {
     "htpasswd": cmd_htpasswd,
     "ftp": cmd_ftp,
     "php": cmd_php,
+    "apt": cmd_apt,
+    "backup-verify": cmd_backup_verify,
     "ports": cmd_ports,
     "ssh-logins": cmd_ssh_logins,
     "db-list": cmd_db_list,

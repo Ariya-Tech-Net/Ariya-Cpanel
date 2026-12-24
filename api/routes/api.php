@@ -140,6 +140,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userStore'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.store');
         Route::delete('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userDestroy'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.destroy');
         Route::match(['post', 'delete'], 'sites/{site}/auth', [\App\Http\Controllers\Admin\AccessController::class, 'site'])->name('sites.auth');
+        Route::put('metrics/alerts', [\App\Http\Controllers\Admin\HealthController::class, 'alerts'])->name('health.alerts');
+        Route::post('app-errors/toggle', [\App\Http\Controllers\Admin\HealthController::class, 'errorsToggle'])->name('health.errors.toggle');
+        Route::post('app-errors/mute', [\App\Http\Controllers\Admin\HealthController::class, 'errorsMute'])->name('health.errors.mute');
+        Route::post('app-errors/clear', [\App\Http\Controllers\Admin\HealthController::class, 'errorsClear'])->name('health.errors.clear');
+        Route::delete('app-errors/{id}', [\App\Http\Controllers\Admin\HealthController::class, 'errorsDestroy'])->whereNumber('id')->name('health.errors.destroy');
+        Route::post('packages/{action}', [\App\Http\Controllers\Admin\HealthController::class, 'apt'])->whereIn('action', ['refresh', 'security', 'all'])->name('health.apt');
+        Route::post('backups/verify', [\App\Http\Controllers\Admin\HealthController::class, 'verify'])->name('backups.verify');
         Route::post('php', [\App\Http\Controllers\Admin\PhpController::class, 'installNew'])->name('php.install.new');
         Route::post('php/{version}/install', [\App\Http\Controllers\Admin\PhpController::class, 'install'])->where('version', '7\.4|8\.[0-5]')->name('php.install');
         Route::post('php/{version}/extension', [\App\Http\Controllers\Admin\PhpController::class, 'extension'])->where('version', '7\.4|8\.[0-5]')->name('php.extension');

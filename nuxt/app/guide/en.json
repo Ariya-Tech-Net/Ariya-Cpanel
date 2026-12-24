@@ -241,13 +241,15 @@
         "Click Back up now to back up everything. The log shows its progress (refresh to follow it), and linked Telegram admins get the result.",
         "Click Backup settings to change the time and how many days are kept. Add off-site storage there too: Cloudflare R2, AWS S3 or Backblaze B2 (endpoint, bucket, access key ID and secret). Saving sends a test file, so a wrong key is caught at once.",
         "To restore, find the archive under Archives and click its restore icon. The next page says exactly what will change. Click Restore now.",
-        "A restore first makes a fresh safety backup of that project, so a mistaken restore can be undone from the same list."
+        "A restore first makes a fresh safety backup of that project, so a mistaken restore can be undone from the same list.",
+        "Click Test restore to check your latest backups really work: each database dump is loaded into a throwaway database (then deleted) and each files archive is read end to end. Nothing live is touched. The flask icon on an archive tests just that one; results show under Restore tests and on Telegram."
       ],
       "tips": [
         "Every night Telegram gets a short report: projects, files, size and whether the off-site copy worked. A failure arrives as ⚠️ or ❌ with the reason.",
         "Archives that have expired here but are still off-site show Where: off-site. Restoring one downloads it first.",
         "For R2, make an API token with Object Read & Write limited to the backup bucket, so a leaked key cannot touch anything else.",
-        "In Telegram, send /backups for the recent runs and a Back up everything now button."
+        "In Telegram, send /backups for the recent runs and a Back up everything now button.",
+        "The panel runs the restore test by itself every Sunday morning."
       ]
     },
     {
@@ -336,6 +338,23 @@
         "Five wrong passwords in 10 minutes ban that IP for a day (fail2ban).",
         "If a firewall sits in front of the server (e.g. at your hosting provider), open port 21 and the passive ports 40110–40210 there.",
         "Server users such as alfajr or root can't sign in over FTP — only accounts made here."
+      ]
+    },
+    {
+      "id": "system-updates",
+      "title": "System updates",
+      "image": "packages.png",
+      "intro": "Security → System updates lists the Ubuntu packages that have updates waiting, security fixes first, and installs them for you.",
+      "steps": [
+        "Open Security → System updates. This server shows how many security and other updates wait, and whether a restart is needed.",
+        "Click Check now to ask Ubuntu for the latest list (takes up to a minute).",
+        "Click Install N security updates to install only the security fixes, or Install all for everything. It runs in the background; Telegram tells you when it is done.",
+        "If Restart needed says yes, restart the server over SSH (sudo reboot) at a quiet hour."
+      ],
+      "tips": [
+        "Updates keep your changed config files and never remove a package.",
+        "nginx, PHP or MySQL restart for a second when they are updated.",
+        "Telegram reminds you once a week when security updates are waiting or a restart is needed."
       ]
     },
     {
@@ -475,6 +494,39 @@
         "After changing the command-line default, restart the queue workers (Tools → Queue workers) so they use it too.",
         "Imported sites keep their own config: the panel only switches their fastcgi_pass line to the new version's socket.",
         "Only one install runs at a time, because the package manager can't run twice."
+      ]
+    },
+    {
+      "id": "server-graphs",
+      "title": "Server graphs and alerts",
+      "image": "metrics.png",
+      "intro": "Tools → Server graphs shows CPU, memory, disk, load and network traffic over the last 24 hours or 7 days, from a sample taken every minute.",
+      "steps": [
+        "Open Tools → Server graphs. The cards at the top show the values now; the charts show hourly averages for the last 24 hours.",
+        "Click Last 7 days (top right of the first chart) for the week, in 6-hour averages, and Last 24 hours to go back.",
+        "Click the Alert limits card to set when Telegram warns you: CPU and memory above a limit for a number of minutes, and the disk above a limit.",
+        "When CPU or memory stays above its limit you get one message, and another when it is back to normal."
+      ],
+      "tips": [
+        "Load average above your number of CPU cores means work is waiting: look at Services & pm2 for a busy app.",
+        "Short spikes such as a build or the nightly backup are ignored as long as they are shorter than the minutes you set.",
+        "Samples are kept 8 days."
+      ]
+    },
+    {
+      "id": "app-errors",
+      "title": "App errors",
+      "image": "app-errors.png",
+      "intro": "The panel reads the logs of every Laravel app on the server (storage/logs/laravel*.log) each minute and sends new errors to Telegram.",
+      "steps": [
+        "Open Tools → App errors. Errors lists each kind of error once, with how many times it happened and when it was last seen.",
+        "Fixed something? Click the green tick to remove it. If it happens again, it comes back as new.",
+        "Apps watched lists every Laravel app found. Mute stops one app's Telegram messages (its errors are still listed).",
+        "Turn Telegram alerts off stops all error messages; the list keeps filling."
+      ],
+      "tips": [
+        "A new kind of error is sent at once; one that keeps happening is summed up at most once an hour, so a broken app can't flood the chat.",
+        "Only ERROR, CRITICAL, ALERT and EMERGENCY lines are watched, not warnings or info."
       ]
     },
     {
@@ -800,6 +852,10 @@
     {
       "q": "A site shows 502 Bad Gateway after I changed its PHP version.",
       "a": "That version's PHP-FPM isn't running, or the site needs an extension it lacks. Open Tools → PHP versions: check it says running and all present (Add Laravel extensions fixes missing ones), or move the site back to its old version."
+    },
+    {
+      "q": "Telegram says CPU or memory is high. What do I do?",
+      "a": "Open Tools → Server graphs to see since when, then Services & pm2 to find the busy app (high CPU or memory column). Restarting it usually helps; if it keeps happening, the app needs a fix or the server more memory."
     }
   ]
 }

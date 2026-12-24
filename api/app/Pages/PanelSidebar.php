@@ -32,6 +32,8 @@ class PanelSidebar
                     SidebarItem::make('/logs', 'Logs', LucideIcons::ScrollText),
                     SidebarItem::make('/disk', 'Disk usage', LucideIcons::HardDrive),
                     SidebarItem::make('/php', 'PHP versions', LucideIcons::Code),
+                    SidebarItem::make('/metrics', 'Server graphs', LucideIcons::ChartLine),
+                    SidebarItem::make('/app-errors', 'App errors', LucideIcons::Bug),
                 ),
                 SidebarItem::make('/databases', 'Databases', LucideIcons::Database),
                 SidebarItem::make('/backups', 'Backups', LucideIcons::DatabaseBackup),
@@ -40,6 +42,7 @@ class PanelSidebar
                     SidebarItem::make('/ssh', 'SSH access', LucideIcons::KeyRound),
                     SidebarItem::make('/passwords', 'Password protection', LucideIcons::LockKeyhole),
                     SidebarItem::make('/ftp', 'FTP accounts', LucideIcons::FolderUp),
+                    SidebarItem::make('/packages', 'System updates', LucideIcons::PackageCheck),
                 ),
                 ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),

@@ -35,6 +35,7 @@ class BackupRepository
             . $b->keepDays() . ' days on this server' . ($b->remote() ? ', with a copy off-site' : '') . '.', LucideIcons::DatabaseBackup);
         $show->actions(array_filter([
             ! $state['running'] ? ShowAction::link('Back up now', route('admin.backups.run'), LucideIcons::DatabaseBackup, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+            ! cache('panel.verify.job') ? ShowAction::link('Test restore', route('admin.backups.verify'), LucideIcons::FlaskConical, FormMethods::Post) : null,
             ShowAction::link('Backup settings', '/backups/settings', LucideIcons::Settings),
         ]));
 
@@ -97,6 +98,7 @@ class BackupRepository
             $rows[$f['file']] = isset($rows[$f['file']]) ? ['where' => 'here + off-site'] + $rows[$f['file']] : $f + ['where' => 'off-site'];
         }
         krsort($rows);
+        $tests = cache('backup.verify', []);
         $show->section(TableSection::make('Archives', LucideIcons::Archive, 'No backups yet.')->columns([
             ShowColumn::make('when', 'Made'),
             ShowColumn::make('project', 'Project'),
@@ -111,9 +113,20 @@ class BackupRepository
             'kind' => $f['kind'] === 'database' ? 'Database ' . $f['database'] : ($f['kind'] === 'files' ? 'Files (.env, uploads, public_html)' : 'Other'),
             'size' => Number::fileSize($f['bytes'], 1),
             'where' => $f['where'],
-            'actions' => $f['kind'] !== 'other' ? [(new ColumnAction('/backups/restore?file=' . urlencode($f['file']), iconName: LucideIcons::ArchiveRestore,
-                tailwindClasses: TailwindClasses::TextWarning))->tooltip('Restore…')->toArray()] : [],
+            'actions' => $f['kind'] !== 'other' ? array_values(array_filter([
+                $f['where'] !== 'off-site' ? ColumnAction::linkAction(route('admin.backups.verify') . '?file=' . urlencode($f['file']), LucideIcons::FlaskConical,
+                    ($t = $tests[$f['file']] ?? null) ? ($t['ok'] ? 'Tested OK — test again' : 'Test FAILED — test again') : 'Test restore (throwaway copy)', $t ? ($t['ok'] ? TailwindClasses::TextSuccess : TailwindClasses::TextDanger) : null, null, FormMethods::Post) : null,
+                (new ColumnAction('/backups/restore?file=' . urlencode($f['file']), iconName: LucideIcons::ArchiveRestore,
+                tailwindClasses: TailwindClasses::TextWarning))->tooltip('Restore…')->toArray()])) : [],
         ], array_slice($rows, 0, 300, true))))->sortableColumns([]));
+
+        $tested = collect($tests)->sortByDesc('at')->take(12);
+        if ($tested->isNotEmpty() || cache('panel.verify.job')) {
+            $show->section(TableSection::make('Restore tests' . (cache('panel.verify.job') ? ' — running now (refresh to follow)' : ''), LucideIcons::FlaskConical)->columns([
+                ShowColumn::make('file', 'Archive'), ShowColumn::badge('result', 'Result', ['OK' => BadgeColor::Green, 'Failed' => BadgeColor::Red]), ShowColumn::make('note', 'What was checked'), ShowColumn::make('when', 'Tested'),
+            ])->rows($tested->map(fn ($t, $file) => ['id' => $file, 'file' => $file, 'result' => $t['ok'] ? 'OK' : 'Failed', 'note' => $t['note'],
+                'when' => Carbon::parse($t['at'])->diffForHumans()])->values()->all())->sortableColumns([]));
+        }
 
         $history = $b->history(15);
         if ($history->isNotEmpty()) {
