@@ -60,7 +60,8 @@ class DeployHookRepository
 
     public function show(DeployHook $h): DynamicShow
     {
-        $head = app(DeployHooks::class)->head($h);
+        $repos = app(DeployHooks::class)->repos($h);
+        $names = implode(', ', array_map(fn ($r) => $r['repo'], $repos));
 
         return DynamicShow::make($h->project, 'Push to deploy · ' . implode(' or ', DeployHooks::branches($h)), LucideIcons::Webhook)
             ->actions(array_values(array_filter([
@@ -74,7 +75,7 @@ class DeployHookRepository
             ->section(KeyValueSection::make('Webhook', LucideIcons::Webhook)->addMany([
                 ShowField::text('URL', $h->url())->colSpan(2),
                 ShowField::text('Secret', $h->secret)->colSpan(2),
-                ShowField::text('GitLab', 'The project → Settings → Webhooks → Add new webhook. URL: the URL above. Secret token: the Secret above. Trigger: Push events (optionally "Wildcard pattern" ' . implode(', ', DeployHooks::branches($h)) . '). Keep SSL verification on, then Add webhook. Every repository this all.sh deploys (api, nuxt…) can use the same URL and secret. Careful: GitLab\'s Test → Push events button sends a real push, so it deploys.')->colSpan(2),
+                ShowField::text('GitLab', 'The project → Settings → Webhooks → Add new webhook. URL: the URL above. Secret token: the Secret above. Trigger: Push events (optionally "Wildcard pattern" ' . implode(', ', DeployHooks::branches($h)) . '). Keep SSL verification on, then Add webhook. ' . (count($repos) > 1 ? "Do it in each repository this all.sh deploys ({$names}), with the same URL and secret." : ($repos ? "Repository: {$names}." : '')) . ' Careful: GitLab\'s Test → Push events button sends a real push, so it deploys.')->colSpan(2),
                 ShowField::text('GitHub', 'The repository → Settings → Webhooks → Add webhook. Payload URL and Secret from above, Content type application/json, "Just the push event". GitHub sends a ping: the last event turns to "ping · ok".')->colSpan(2),
             ]))
             ->section(KeyValueSection::make('Last event', LucideIcons::Activity)->addMany([
@@ -82,9 +83,11 @@ class DeployHookRepository
                 ShowField::badge('Result', ($h->last_event ?? '—') . ' · ' . ($h->last_status ?? '—') . ($h->pending ? ' (waiting for another build)' : ''), self::badge($h->last_status)),
                 ShowField::text('Details', $h->last_message ?? '—'),
                 ShowField::text('Commit', $h->last_commit ? substr($h->last_commit, 0, 12) : '—'),
-                ShowField::text('Code on this server', $head ? substr($head, 0, 12) : 'not a git checkout'),
                 ShowField::text('Deploy log', 'Deploy scripts → ' . $h->project),
             ]))
+            ->section(KeyValueSection::make('Code on this server', LucideIcons::GitBranch)->addMany($repos
+                ? array_map(fn ($r) => ShowField::text($r['folder'] === '.' ? $h->project : $r['folder'], $r['repo'] . ' · ' . ($r['branch'] ?: '?') . ' · ' . ($r['commit'] ? substr($r['commit'], 0, 12) : 'no commit')), $repos)
+                : [ShowField::text('Git', 'No git checkout in this folder or its sub-folders.')]))
             ->section(KeyValueSection::make('Promotion', LucideIcons::ArrowUpFromLine)->addMany([
                 ShowField::text('Target', $h->promote_url ?: 'None. To promote UAT → production: on the production panel, turn on this project\'s hook and copy its Payload URL and Secret; then here, Edit → Promote to.'),
                 ShowField::text('What it does', 'Promote sends the other panel a signed request; it runs its own all.sh for this project (which pulls its branch). Nothing is copied from this server.'),

@@ -14,7 +14,7 @@ class Site extends Model
     protected $fillable = [
         'project_id', 'domain', 'aliases', 'type', 'proxy_port', 'spa', 'ssl', 'cert_name',
         'force_https', 'max_body_mb', 'enabled', 'notes', 'last_error', 'nginx_config', 'imported_from',
-        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir', 'monitor',
+        'git_url', 'git_branch', 'git_commit', 'git_pulled_at', 'web_dir', 'monitor', 'auth_file',
     ];
 
     protected $hidden = ['git_url'];
@@ -82,8 +82,35 @@ class Site extends Model
             ->filter(fn ($h) => preg_match('/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/', $h))->unique()
             ->reject(fn ($h) => $h === $domain)->values()->all();
         preg_match('/ssl_certificate\s+\/etc\/letsencrypt\/live\/([^\/\s]+)\//', $text, $cert);
+        preg_match('/auth_basic_user_file\s+["\']?([^;"\'\s]+)/', $text, $auth);
 
-        return ['aliases' => $hosts, 'ssl' => isset($cert[1]), 'cert_name' => $cert[1] ?? null];
+        return ['aliases' => $hosts, 'ssl' => isset($cert[1]), 'cert_name' => $cert[1] ?? null, 'auth_file' => $auth[1] ?? null];
+    }
+
+    /**
+     * A custom config with its password protection swapped: every auth_basic (except "off")
+     * and auth_basic_user_file line goes, then — when $file is given — both lines follow each
+     * server_name, and ACME challenge locations get "auth_basic off" so certificates still renew.
+     */
+    public static function withAuth(string $config, ?string $file, string $realm = 'Restricted'): string
+    {
+        $config = preg_replace('/^[ \t]*auth_basic[ \t]+(?!off\s*;)[^;\n]*;[ \t]*\n/m', '', $config);
+        $config = preg_replace('/^[ \t]*auth_basic_user_file[ \t]+[^;\n]+;[ \t]*\n/m', '', $config);
+        if (! $file) {
+            return $config;
+        }
+        $realm = str_replace(['"', '\\'], '', $realm);
+        $config = preg_replace_callback('/^([ \t]*)server_name[ \t]+[^;]+;[ \t]*\n/m',
+            fn ($m) => $m[0] . "{$m[1]}auth_basic \"{$realm}\";\n{$m[1]}auth_basic_user_file {$file};\n", $config);
+
+        return preg_replace_callback('/^([ \t]*)(location[ \t]+[^{\n]*\.well-known\/acme-challenge[^{\n]*\{)([^}]*)\}/m',
+            fn ($m) => preg_match('/auth_basic\s+off\s*;/', $m[3]) ? $m[0] : "{$m[1]}{$m[2]}\n{$m[1]}    auth_basic off;" . $m[3] . '}', $config);
+    }
+
+    /** The realm (prompt title) a custom config already uses, if any. */
+    public static function authRealm(string $config): ?string
+    {
+        return preg_match('/^\s*auth_basic\s+"([^"]+)"\s*;/m', $config, $m) && strtolower($m[1]) !== 'off' ? $m[1] : null;
     }
 
     public function documentRoot(): string
@@ -118,6 +145,7 @@ class Site extends Model
             'max_body_mb' => $this->max_body_mb,
             'enabled' => $this->enabled,
             'web_dir' => $this->web_dir,
+            'auth_file' => $this->isCustom() ? null : $this->auth_file,
             ...($this->isCustom() ? ['config' => $this->nginx_config] : []),
         ];
     }

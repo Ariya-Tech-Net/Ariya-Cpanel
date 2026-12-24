@@ -155,17 +155,42 @@ class DeployHooks
 
     public function head(DeployHook $hook): ?string
     {
+        return $this->repos($hook)[0]['commit'] ?? null;
+    }
+
+    /**
+     * The git checkouts this hook's all.sh deploys: the project folder itself, or (as with
+     * project/api + project/nuxt) its sub-folders. Remote URLs lose any user:token@ part.
+     *
+     * @return list<array{folder: string, repo: string, branch: string, commit: string}>
+     */
+    public function repos(DeployHook $hook): array
+    {
         if (config('panel.helper.mode') === 'fake') {
-            return 'a41c9e2f0b7d3c18e5f6a9b2c4d7e8f1a2b3c4d5';
+            return [['folder' => 'api', 'repo' => 'demo-company/crm-api', 'branch' => 'main', 'commit' => 'a41c9e2f0b7d3c18e5f6a9b2c4d7e8f1a2b3c4d5'],
+                ['folder' => 'nuxt', 'repo' => 'demo-company/crm-web', 'branch' => 'master', 'commit' => '7c2e91d04b5a6f38e1d2c3b4a5968778695a4b3c']];
         }
         $dir = $this->scripts->find($hook->script_id)['dir'] ?? null;
         if (! $dir) {
-            return null;
+            return [];
         }
-        $p = new Process(['git', '-C', $dir, 'rev-parse', 'HEAD']);
-        $p->run();
+        $git = function (string $d, array $args): string {
+            $p = new Process(array_merge(['git', '-C', $d], $args));
+            $p->setTimeout(10);
+            $p->run();
 
-        return $p->isSuccessful() ? trim($p->getOutput()) : null;
+            return $p->isSuccessful() ? trim($p->getOutput()) : '';
+        };
+        $dirs = is_dir("{$dir}/.git") ? [$dir] : array_values(array_filter(glob("{$dir}/*", GLOB_ONLYDIR) ?: [], fn ($d) => is_dir("{$d}/.git")));
+        $out = [];
+        foreach ($dirs as $d) {
+            $url = $git($d, ['remote', 'get-url', 'origin']);
+            $repo = preg_replace(['#^[a-z+]+://[^/@]*@#i', '#^[^@/]+@([^:]+):#', '#^[a-z+]+://#i', '#\.git$#'], ['', '$1/', '', ''], $url);
+            $out[] = ['folder' => $d === $dir ? '.' : basename($d), 'repo' => $repo ?: '(no remote)',
+                'branch' => $git($d, ['rev-parse', '--abbrev-ref', 'HEAD']), 'commit' => $git($d, ['rev-parse', 'HEAD'])];
+        }
+
+        return $out;
     }
 
     public static function host(): string

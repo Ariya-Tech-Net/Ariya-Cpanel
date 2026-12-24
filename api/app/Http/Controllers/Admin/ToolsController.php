@@ -101,7 +101,7 @@ class ToolsController extends Controller
         }
         cache()->put('panel.disk.running', true, 900);
         try {
-            Artisan::queueLike(['panel:disk']);
+            Artisan::queueLike('panel:disk');
         } catch (\Throwable $e) {
             cache()->forget('panel.disk.running');
 

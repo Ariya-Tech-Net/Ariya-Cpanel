@@ -185,7 +185,7 @@
       "steps": [
         "Open Domains → Push to deploy. Every project with an all.sh is listed. Click + on its row to turn on its hook.",
         "The hook's page shows a URL and a Secret. In GitLab open the project → Settings → Webhooks → Add new webhook. Paste the URL, put the Secret in Secret token, tick Push events, keep SSL verification on, and click Add webhook.",
-        "If the all.sh deploys several repositories (api and nuxt), add the same webhook, with the same URL and secret, to each of them.",
+        "If the project folder holds several repositories (api and nuxt, or api, panels and web), the hook's page lists each under Code on this server with its branch and commit, and the GitLab steps name them. Add the same webhook, with the same URL and secret, to each one.",
         "Push to one of the branches shown in the title (Edit → Branches changes them, e.g. develop on UAT, main,master on production). The panel checks the secret and starts all.sh. Telegram tells you, and the run's log is in Deploy scripts.",
         "Click Deploy now to run it without a push."
       ],
@@ -297,6 +297,45 @@
       "tips": [
         "An alert for a sign-in from a new IP you don't know means: remove the keys you don't recognise, and change the server passwords.",
         "Keys for GitHub Actions or other robots should have a clear name, such as github-actions, so you know what each one is for."
+      ]
+    },
+    {
+      "id": "password-protection",
+      "title": "Password-protect a site",
+      "image": "passwords.png",
+      "intro": "Security → Password protection keeps files of user names and passwords. Any site can use one, and then asks visitors to sign in before it shows anything — handy for UAT and staging sites, or phpMyAdmin.",
+      "steps": [
+        "Open Security → Password protection. Every password file on the server is listed (the file is /etc/nginx/.htpasswd-<name>), with its users and the sites that use it.",
+        "Click New password file, give it a name (e.g. team or clients), a first user and a password, and click Create.",
+        "Open the file to manage its users: Add user, Change password, or the bin to remove someone. Changes work at once, without reloading anything.",
+        "To protect a site, open it (Domains → Sites → the site) and click Password protection. Choose the file and click Save. The site's page then shows Password: Login required.",
+        "To open the site again, choose None — the site is open to everyone, or click the bin next to the site on the file's page."
+      ],
+      "tips": [
+        "One file can guard many sites: give the whole team one login for every UAT site.",
+        "Certificate renewals keep working on protected sites: the panel lets Let's Encrypt's checks through.",
+        "A file can only be deleted when no site uses it. A copy of a deleted file is kept in the panel's backup folder.",
+        "Passwords are stored hashed (SHA-512); the panel never shows them again. Forgotten? Set a new one with Change password."
+      ]
+    },
+    {
+      "id": "ftp-accounts",
+      "title": "FTP accounts",
+      "image": "ftp.png",
+      "intro": "Security → FTP accounts gives someone (a designer, a client) FTP access to one folder only, without an SSH login.",
+      "steps": [
+        "Open Security → FTP accounts. If the server has no FTP yet, click Install FTP server (or Turn on FTP accounts when an FTP server is already there). It takes about a minute; Telegram tells you when it is done.",
+        "Click Add FTP account. Choose a user name, the folder the account may use (projects and their api/nuxt/web folders are listed), and a password of at least 10 characters. Click Save.",
+        "Give the person the Host from the Connect box (port 21), the user name and the password. In FileZilla choose Require explicit FTP over TLS and accept the certificate once.",
+        "To change the password or the folder, click Change password or folder. Leave the password empty to keep it.",
+        "Click the bin to delete an account. Its files stay where they are."
+      ],
+      "tips": [
+        "The account sees only its folder and what is inside it, and creates files as the folder's owner, so the site can still read them.",
+        "Folders owned by system users (root, www-data) can't be chosen: pick the project's folder instead.",
+        "Five wrong passwords in 10 minutes ban that IP for a day (fail2ban).",
+        "If a firewall sits in front of the server (e.g. at your hosting provider), open port 21 and the passive ports 40110–40210 there.",
+        "Server users such as alfajr or root can't sign in over FTP — only accounts made here."
       ]
     },
     {
@@ -730,6 +769,14 @@
     {
       "q": "GitLab or GitHub says the webhook failed with 401.",
       "a": "The secret in the webhook does not match the hook's. Open Domains → Push to deploy → the project, copy the Secret again, and paste it into the webhook (GitLab: Secret token; GitHub: Secret)."
+    },
+    {
+      "q": "A site asks for a password and I don't know it.",
+      "a": "Open Security → Password protection, find the file the site uses (Used by), open it and click Change password next to your user — or Add user to make yourself one."
+    },
+    {
+      "q": "FileZilla says it can't list the folder (timeout after connecting).",
+      "a": "Passive ports are blocked. Open ports 40110–40210 (and 21) in any firewall in front of the server, then try again."
     }
   ]
 }

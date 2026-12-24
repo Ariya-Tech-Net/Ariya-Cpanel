@@ -244,6 +244,24 @@ class SiteRepository
         return $result['released_to'] ?? null;
     }
 
+    /** Put a password file on the site (or take it off, with null) and apply the vhost. */
+    public function protect(Site $site, ?string $file): void
+    {
+        $before = [$site->auth_file, $site->nginx_config];
+        $site->auth_file = $file;
+        if ($site->isCustom()) {
+            $site->nginx_config = Site::withAuth((string) $site->nginx_config, $file, Site::authRealm((string) $site->nginx_config) ?? 'Restricted');
+        }
+        try {
+            $this->helper->call('site-apply', [], $site->helperPayload());
+        } catch (\Throwable $e) {
+            [$site->auth_file, $site->nginx_config] = $before;
+            throw $e;
+        }
+        $site->save();
+        Activity::log($file ? 'site.protect' : 'site.unprotect', $site->domain, true, $file);
+    }
+
     public function toggle(Site $site): Site
     {
         $site->enabled = ! $site->enabled;
@@ -390,6 +408,8 @@ class SiteRepository
                 : ShowField::text('Max upload', $site->max_body_mb . ' MB'),
             ShowField::badge('DNS', $resolved === $ip ? "Points here ({$ip})" : ($resolved === $site->domain ? 'Not resolving' : "Points elsewhere ({$resolved})"),
                 $resolved === $ip ? BadgeColor::Green : BadgeColor::Amber),
+            ShowField::badge('Password', $site->auth_file ? 'Login required: ' . (\App\Services\Htpasswd::nameOf($site->auth_file) ?? $site->auth_file) : 'Open to everyone',
+                $site->auth_file ? BadgeColor::Amber : BadgeColor::Gray),
             ShowField::dateTime('Created', $site->created_at?->toDateTimeString()),
         ]);
 
@@ -434,6 +454,7 @@ class SiteRepository
                 $this->cloudflare->configured()
                     ? ShowAction::link('Purge Cloudflare cache', route('admin.sites.purge', $site), LucideIcons::Eraser, FormMethods::Post)
                     : null,
+                ShowAction::link($site->auth_file ? 'Password: ' . (\App\Services\Htpasswd::nameOf($site->auth_file) ?? 'on') : 'Password protection', "/sites/{$site->id}/password", LucideIcons::LockKeyhole),
                 ShowAction::link($site->enabled ? 'Disable' : 'Enable', route('admin.sites.toggle', $site),
                     $site->enabled ? LucideIcons::PowerOff : LucideIcons::Power, FormMethods::Post,
                     $site->enabled ? TailwindClasses::TextWarning : TailwindClasses::TextSuccess),

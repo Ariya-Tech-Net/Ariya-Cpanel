@@ -135,6 +135,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('env/restore', [\App\Http\Controllers\Admin\ToolsController::class, 'envRestore'])->name('env.restore');
         Route::post('queue-workers', [\App\Http\Controllers\Admin\ToolsController::class, 'workerStore'])->name('workers.store');
         Route::delete('queue-workers/{id}', [\App\Http\Controllers\Admin\ToolsController::class, 'workerDestroy'])->whereNumber('id')->name('workers.destroy');
+        Route::post('passwords', [\App\Http\Controllers\Admin\AccessController::class, 'store'])->name('passwords.store');
+        Route::delete('passwords/{name}', [\App\Http\Controllers\Admin\AccessController::class, 'destroy'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.destroy');
+        Route::post('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userStore'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.store');
+        Route::delete('passwords/{name}/users', [\App\Http\Controllers\Admin\AccessController::class, 'userDestroy'])->where('name', '[a-z0-9][a-z0-9_-]{0,47}')->name('passwords.users.destroy');
+        Route::match(['post', 'delete'], 'sites/{site}/auth', [\App\Http\Controllers\Admin\AccessController::class, 'site'])->name('sites.auth');
+        Route::post('ftp/setup', [\App\Http\Controllers\Admin\AccessController::class, 'ftpSetup'])->name('ftp.setup');
+        Route::post('ftp', [\App\Http\Controllers\Admin\AccessController::class, 'ftpStore'])->name('ftp.store');
+        Route::put('ftp', [\App\Http\Controllers\Admin\AccessController::class, 'ftpUpdate'])->name('ftp.update');
+        Route::delete('ftp', [\App\Http\Controllers\Admin\AccessController::class, 'ftpDestroy'])->name('ftp.destroy');
         Route::post('sites/{site}/purge', [\App\Http\Controllers\Admin\ToolsController::class, 'purgeSite'])->name('sites.purge');
         Route::post('dns/{zone}/purge', [\App\Http\Controllers\Admin\ToolsController::class, 'purgeZone'])->where('zone', '[a-f0-9]{32}')->name('dns.purge');
         Route::post('backups/run', [\App\Http\Controllers\Admin\BackupController::class, 'run'])->name('backups.run');

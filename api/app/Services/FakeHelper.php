@@ -71,6 +71,72 @@ class FakeHelper
         return ['ok' => true, 'database' => $input['database'], 'user' => $input['user']];
     }
 
+    private function htpasswd(string $action, array $input): array
+    {
+        $files = Cache::get('fake.htpasswd', ['pma' => ['pma'], 'team' => ['sara', 'omar']]);
+        $name = (string) ($input['name'] ?? '');
+        if ($action === 'list') {
+            $used = collect(\App\Models\Site::query()->whereNotNull('auth_file')->get(['domain', 'auth_file']))->groupBy('auth_file');
+
+            return ['ok' => true, 'files' => collect($files)->map(fn ($users, $n) => ['name' => $n, 'path' => "/etc/nginx/.htpasswd-{$n}", 'users' => $users,
+                'used_by' => ($used["/etc/nginx/.htpasswd-{$n}"] ?? collect())->map(fn ($s) => "cpanel-{$s->domain}.conf")->values()->all()])->values()->all()];
+        }
+        if (! preg_match('/^[a-z0-9][a-z0-9_-]{0,47}$/', $name)) {
+            return ['ok' => false, 'error' => 'file name: lowercase letters, digits, - and _ only'];
+        }
+        if ($action === 'create') {
+            if (isset($files[$name])) {
+                return ['ok' => false, 'error' => "/etc/nginx/.htpasswd-{$name} already exists"];
+            }
+            $files[$name] = [];
+        } elseif (! isset($files[$name])) {
+            return ['ok' => false, 'error' => "/etc/nginx/.htpasswd-{$name} does not exist"];
+        } elseif ($action === 'delete') {
+            if (\App\Models\Site::query()->where('auth_file', "/etc/nginx/.htpasswd-{$name}")->exists()) {
+                return ['ok' => false, 'error' => 'still used by a site — take it off those sites first'];
+            }
+            unset($files[$name]);
+        } elseif ($action === 'set') {
+            $files[$name] = array_values(array_unique([...array_diff($files[$name], [$input['user']]), $input['user']]));
+        } elseif ($action === 'unset') {
+            $files[$name] = array_values(array_diff($files[$name], [$input['user']]));
+        }
+        Cache::forever('fake.htpasswd', $files);
+
+        return ['ok' => true, 'users' => $files[$name] ?? []];
+    }
+
+    private function ftp(string $action, array $input): array
+    {
+        $users = Cache::get('fake.ftp', [['user' => 'demo-designer', 'uid' => 1000, 'gid' => 1000, 'dir' => '/var/www/sites/demo-company.com/public_html']]);
+        if ($action === 'status') {
+            return ['ok' => true, 'installed' => true, 'service' => 'pure-ftpd', 'active' => true, 'puredb' => (bool) Cache::get('fake.ftp.on', true), 'mysql' => false,
+                'tls' => '1', 'passive' => '40110 40210', 'passive_ip' => null, 'jail' => true, 'users' => $users];
+        }
+        if (in_array($action, ['install', 'setup'], true)) {
+            Cache::forever('fake.ftp.on', true);
+
+            return ['ok' => true, 'jail' => 'added'];
+        }
+        $user = (string) ($input['user'] ?? '');
+        $exists = collect($users)->contains('user', $user);
+        if ($action === 'add') {
+            if ($exists) {
+                return ['ok' => false, 'error' => "FTP user {$user} already exists"];
+            }
+            $users[] = ['user' => $user, 'uid' => 1000, 'gid' => 1000, 'dir' => rtrim((string) $input['dir'], '/')];
+        } elseif (! $exists) {
+            return ['ok' => false, 'error' => "no FTP user {$user}"];
+        } elseif ($action === 'remove') {
+            $users = collect($users)->reject(fn ($u) => $u['user'] === $user)->values()->all();
+        } elseif ($action === 'dir') {
+            $users = collect($users)->map(fn ($u) => $u['user'] === $user ? [...$u, 'dir' => rtrim((string) $input['dir'], '/')] : $u)->all();
+        }
+        Cache::forever('fake.ftp', $users);
+
+        return ['ok' => true, 'user' => $user];
+    }
+
     public function handle(string $command, array $args, ?array $input): array
     {
         $certs = Cache::get('fake.certs', [[
@@ -112,6 +178,8 @@ class FakeHelper
                     'version' => Cache::get('fake.pma') ? '5.2.3' : null, 'own' => true, 'gate' => Cache::get('fake.pma', false),
                     'htpasswd' => '/etc/nginx/.htpasswd-pma', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html'],
             },
+            'htpasswd' => $this->htpasswd($args[0] ?? 'list', $input ?? []),
+            'ftp' => $this->ftp($args[0] ?? 'status', $input ?? []),
             'f2b' => match ($args[0] ?? 'status') {
                 'status' => ['ok' => true, 'installed' => true, 'hardened' => Cache::get('fake.f2b.hardened', false), 'jails' => [
                     ['name' => 'sshd', 'failed_now' => 3, 'failed_total' => 18_432, 'banned_now' => count(Cache::get('fake.f2b.banned', ['198.51.100.23', '203.0.113.99'])), 'banned_total' => 412,

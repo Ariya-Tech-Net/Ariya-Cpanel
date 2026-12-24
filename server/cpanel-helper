@@ -26,6 +26,7 @@ import os
 import pwd
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -68,7 +69,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 14
+HELPER_VERSION = 15
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -268,14 +269,20 @@ def render_vhost(cfg):
     }"""
         root_line = f"    root {root};\n"
 
+    auth = cfg.get("auth_file") or ""
+    if auth:
+        if not re.fullmatch(r"/etc/nginx/\.htpasswd-[a-z0-9][a-z0-9_-]{0,47}", auth) or not os.path.isfile(auth):
+            raise Refused(f"password file {auth} does not exist")
     acme = f"""    location ^~ /.well-known/acme-challenge/ {{
-        root {CONF['acme_root']};
+{"        auth_basic off;" + chr(10) if auth else ""}        root {CONF['acme_root']};
     }}"""
 
     common = f"""    access_log {log}.access.log;
     error_log  {log}.error.log;
     client_max_body_size {body_size};
-"""
+""" + (f"""    auth_basic "Restricted";
+    auth_basic_user_file {auth};
+""" if auth else "")
     blocks = [MANAGED_MARK, f"# domain: {dom}", f"# type: {cfg['type']}", ""]
 
     if cfg["ssl"]:
@@ -524,6 +531,7 @@ def cmd_site_apply(_args):
         "enabled": bool(data.get("enabled", True)),
         "spa": bool(data.get("spa", False)),
         "web_dir": web_dir(data.get("web_dir")),
+        "auth_file": str(data.get("auth_file") or ""),
     }
     if cfg["type"] == "custom":
         return apply_custom(cfg, data)
@@ -2162,6 +2170,258 @@ def cmd_ssh_logins(args):
 
 
 
+# --------------------------------------------------------------------------
+# Password protection: nginx basic-auth files /etc/nginx/.htpasswd-<name>
+# --------------------------------------------------------------------------
+HT_DIR = "/etc/nginx"
+HT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+HT_USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
+# Hashes come ready-made from the panel (SHA-512 crypt), so no password reaches root.
+HT_HASH_RE = re.compile(r"^\$(6|5|2[aby]|apr1)\$[./A-Za-z0-9$=,]{8,200}$")
+
+
+def ht_path(name):
+    name = str(name or "")
+    if not HT_NAME_RE.match(name):
+        raise Refused("file name: lowercase letters, digits, - and _ only")
+    return os.path.join(HT_DIR, ".htpasswd-" + name)
+
+
+def ht_read(path):
+    rows = []
+    for line in open(path, errors="replace").read().splitlines():
+        if ":" in line and not line.lstrip().startswith("#"):
+            user, _, hashed = line.partition(":")
+            rows.append((user.strip(), hashed.strip()))
+    return rows
+
+
+def ht_used_by(path):
+    """nginx configs (sites-enabled and conf.d) that use this file."""
+    used = []
+    for d in ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"):
+        for f in sorted(glob.glob(os.path.join(d, "*"))):
+            try:
+                body = re.sub(r"#[^\n]*", "", open(f, errors="replace").read())
+            except OSError:
+                continue
+            if re.search(r"auth_basic_user_file\s+[\"']?" + re.escape(path) + r"[\"']?\s*;", body):
+                used.append(os.path.basename(f))
+    return used
+
+
+def ht_write(path, rows):
+    st = os.stat(path) if os.path.exists(path) else None
+    text = "".join(f"{u}:{h}\n" for u, h in rows)
+    write_atomic(path, text, mode=(st.st_mode & 0o777) if st else 0o640, owner=(st.st_uid, st.st_gid) if st else None)
+    if not st:
+        try:
+            shutil.chown(path, "root", "www-data")
+        except (LookupError, OSError):
+            pass
+
+
+def cmd_htpasswd(args):
+    """list | create | delete | set | unset — stdin {name, user, hash}."""
+    action = args[0] if args else "list"
+    if action == "list":
+        files = []
+        for f in sorted(glob.glob(os.path.join(HT_DIR, ".htpasswd-*"))):
+            name = os.path.basename(f)[len(".htpasswd-"):]
+            if not HT_NAME_RE.match(name) or not os.path.isfile(f):
+                continue  # backups such as .htpasswd-pma.bak.20260918
+            files.append({"name": name, "path": f, "users": [u for u, _ in ht_read(f)], "used_by": ht_used_by(f)})
+        return out({"ok": True, "files": files})
+    data = read_stdin_json()
+    path = ht_path(data.get("name"))
+    if action == "create":
+        if os.path.exists(path):
+            raise Refused(f"{path} already exists")
+        ht_write(path, [])
+        return out({"ok": True, "path": path})
+    if not os.path.isfile(path):
+        raise Refused(f"{path} does not exist")
+    if action == "delete":
+        used = ht_used_by(path)
+        if used:
+            raise Refused("still used by " + ", ".join(used) + " — take it off those sites first")
+        keep = os.path.join(CONF.get("backup_root", "/var/backups/ariya-panel"), "htpasswd-deleted")
+        os.makedirs(keep, mode=0o700, exist_ok=True)
+        shutil.move(path, os.path.join(keep, os.path.basename(path) + "." + time.strftime("%Y-%m-%d_%H%M%S")))
+        return out({"ok": True})
+    user = str(data.get("user") or "")
+    if not HT_USER_RE.match(user):
+        raise Refused("user name: letters, digits, . _ @ - only")
+    rows = [r for r in ht_read(path) if r[0] != user]
+    if action == "set":
+        hashed = str(data.get("hash") or "")
+        if not HT_HASH_RE.match(hashed):
+            raise Refused("invalid password hash")
+        rows.append((user, hashed))
+    elif action != "unset":
+        raise Refused("unknown htpasswd action")
+    ht_write(path, rows)
+    out({"ok": True, "users": [u for u, _ in rows]})
+
+
+# --------------------------------------------------------------------------
+# FTP accounts: Pure-FTPd virtual users (PureDB), each locked into one folder
+# --------------------------------------------------------------------------
+FTP_ETC = "/etc/pure-ftpd"
+FTP_PASSWD = "/etc/pure-ftpd/pureftpd.passwd"
+FTP_PDB = "/etc/pure-ftpd/pureftpd.pdb"
+FTP_CERT = "/etc/ssl/private/pure-ftpd.pem"
+FTP_USER_RE = re.compile(r"^[a-z][a-z0-9._-]{2,31}$")
+FTP_ROOTS = ("/var/www/", "/home/")
+FTP_JAIL = "/etc/fail2ban/jail.d/ariya-ftp.local"
+
+
+def ftp_service():
+    for name in ("pure-ftpd-mysql", "pure-ftpd"):
+        code, _ = run(["systemctl", "cat", name + ".service"], timeout=15)
+        if code == 0:
+            return name
+    return None
+
+
+def ftp_users():
+    users = []
+    if os.path.isfile(FTP_PASSWD):
+        for line in open(FTP_PASSWD, errors="replace").read().splitlines():
+            f = line.split(":")
+            if len(f) >= 6:
+                users.append({"user": f[0], "uid": int(f[2] or 0), "gid": int(f[3] or 0), "dir": f[5].replace("/./", "/").rstrip("/") or "/"})
+    return users
+
+
+def ftp_dir(value):
+    path = os.path.realpath(str(value or "").strip())
+    if not path.startswith(FTP_ROOTS) or path.rstrip("/") in ("/var/www", "/home") or not os.path.isdir(path):
+        raise Refused("folder must be an existing folder inside /var/www or /home (not those folders themselves)")
+    st = os.stat(path)
+    if st.st_uid < 1000:
+        raise Refused(f"{path} belongs to a system user (uid {st.st_uid}); FTP users act as the folder owner, which must be a normal user")
+    return path, st.st_uid, st.st_gid
+
+
+def ftp_pw(args, password=None):
+    text = (password + "\n" + password + "\n") if password is not None else None
+    code, output = run(["pure-pw"] + args + ["-f", FTP_PASSWD, "-F", FTP_PDB, "-m"], timeout=30, input_text=text)
+    if code != 0:
+        raise Refused("pure-pw: " + output.strip()[-500:])
+
+
+def ftp_password(data):
+    pw = str(data.get("password") or "")
+    if len(pw) < 10 or len(pw) > 128 or "\n" in pw or "\x00" in pw:
+        raise Refused("password: 10 to 128 characters")
+    return pw
+
+
+def ftp_conf(name, value):
+    write_atomic(os.path.join(FTP_ETC, "conf", name), value + "\n", mode=0o644)
+
+
+def ftp_setup():
+    """Turn on PureDB accounts next to whatever is there (CyberPanel's MySQL accounts keep working)."""
+    os.makedirs(os.path.join(FTP_ETC, "conf"), exist_ok=True)
+    os.makedirs(os.path.join(FTP_ETC, "auth"), exist_ok=True)
+    if not os.path.exists(FTP_PASSWD):
+        write_atomic(FTP_PASSWD, "", mode=0o600)
+    run(["pure-pw", "mkdb", FTP_PDB, "-f", FTP_PASSWD], timeout=30)
+    ftp_conf("PureDB", FTP_PDB)
+    link = os.path.join(FTP_ETC, "auth", "40PureDB")
+    if not os.path.islink(link):
+        os.symlink(os.path.join(FTP_ETC, "conf", "PureDB"), link)
+    # System accounts (alfajr, root…) must not sign in over FTP with their passwords.
+    for conf, links in (("UnixAuthentication", ("65unix",)), ("PAMAuthentication", ("70pam",))):
+        ftp_conf(conf, "no")
+        for l in links:
+            if os.path.islink(os.path.join(FTP_ETC, "auth", l)):
+                os.remove(os.path.join(FTP_ETC, "auth", l))
+    defaults = {"ChrootEveryone": "yes", "NoAnonymous": "yes", "PassivePortRange": "40110 40210", "TLS": "1"}
+    for conf, value in defaults.items():
+        if not os.path.exists(os.path.join(FTP_ETC, "conf", conf)):
+            ftp_conf(conf, value)
+    if not os.path.isfile(FTP_CERT):
+        host = socket.getfqdn()
+        run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "3650", "-subj", f"/CN={host}",
+             "-keyout", FTP_CERT, "-out", FTP_CERT], timeout=60)
+        if os.path.isfile(FTP_CERT):
+            os.chmod(FTP_CERT, 0o600)
+    jail = "added"
+    if shutil.which("fail2ban-client") and not os.path.exists(FTP_JAIL):
+        write_atomic(FTP_JAIL, "# Ariya Panel: failed FTP logins. Delete this file and reload fail2ban to undo.\n"
+                     "[pure-ftpd]\nenabled = true\nport = ftp,ftp-data,ftps,ftps-data,40110:40210\nbackend = systemd\n"
+                     "maxretry = 5\nfindtime = 10m\nbantime = 1d\n", mode=0o644)
+        code, output = run(["fail2ban-client", "-t"], timeout=60)
+        if code != 0:
+            os.remove(FTP_JAIL)  # a jail fail2ban cannot load would stop every jail
+            jail = "skipped: " + output.strip().splitlines()[-1][:200] if output.strip() else "skipped"
+        else:
+            run(["fail2ban-client", "reload"], timeout=60)
+    svc = ftp_service()
+    if svc:
+        run(["systemctl", "enable", svc], timeout=30)
+        code, output = run(["systemctl", "restart", svc], timeout=60)
+        if code != 0:
+            raise Refused(f"{svc} did not restart: " + output[-500:])
+    return jail
+
+
+def cmd_ftp(args):
+    """status | install | setup | add | passwd | dir | remove — stdin {user, password, dir}."""
+    action = args[0] if args else "status"
+    if action == "status":
+        svc = ftp_service()
+        conf = {}
+        for name in ("PassivePortRange", "TLS", "ForcePassiveIP", "ChrootEveryone"):
+            f = os.path.join(FTP_ETC, "conf", name)
+            conf[name] = open(f).read().strip() if os.path.isfile(f) else None
+        active = bool(svc) and run(["systemctl", "is-active", svc], timeout=15)[1].strip() == "active"
+        return out({"ok": True, "installed": bool(svc), "service": svc, "active": active,
+                    "puredb": os.path.islink(os.path.join(FTP_ETC, "auth", "40PureDB")),
+                    "mysql": os.path.islink(os.path.join(FTP_ETC, "auth", "30mysql")),
+                    "tls": conf["TLS"], "passive": conf["PassivePortRange"], "passive_ip": conf["ForcePassiveIP"],
+                    "jail": os.path.exists(FTP_JAIL), "users": ftp_users()})
+    if action == "install":
+        if not ftp_service():
+            env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+            p = subprocess.run(["apt-get", "install", "-y", "-q", "pure-ftpd"], capture_output=True, text=True, timeout=900, env=env)
+            if p.returncode != 0:
+                raise Refused("apt-get install pure-ftpd failed: " + ((p.stdout or "") + (p.stderr or ""))[-800:])
+        return out({"ok": True, "jail": ftp_setup()})
+    if action == "setup":
+        if not ftp_service():
+            raise Refused("Pure-FTPd is not installed")
+        return out({"ok": True, "jail": ftp_setup()})
+    if not os.path.islink(os.path.join(FTP_ETC, "auth", "40PureDB")):
+        raise Refused("panel FTP accounts are off: turn them on first")
+    data = read_stdin_json()
+    user = str(data.get("user") or "")
+    if not FTP_USER_RE.match(user):
+        raise Refused("FTP user: 3–32 lowercase letters, digits, . _ -, starting with a letter")
+    exists = any(u["user"] == user for u in ftp_users())
+    if action == "add":
+        if exists:
+            raise Refused(f"FTP user {user} already exists")
+        path, uid, gid = ftp_dir(data.get("dir"))
+        ftp_pw(["useradd", user, "-u", str(uid), "-g", str(gid), "-d", path], ftp_password(data))
+        return out({"ok": True, "user": user, "dir": path})
+    if not exists:
+        raise Refused(f"no FTP user {user}")
+    if action == "passwd":
+        ftp_pw(["passwd", user], ftp_password(data))
+    elif action == "dir":
+        path, uid, gid = ftp_dir(data.get("dir"))
+        ftp_pw(["usermod", user, "-u", str(uid), "-g", str(gid), "-d", path])
+    elif action == "remove":
+        ftp_pw(["userdel", user])
+    else:
+        raise Refused("unknown ftp action")
+    out({"ok": True, "user": user})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -2194,6 +2454,8 @@ COMMANDS = {
     "env-write": cmd_env_write,
     "env-restore": cmd_env_restore,
     "f2b": cmd_f2b,
+    "htpasswd": cmd_htpasswd,
+    "ftp": cmd_ftp,
     "ports": cmd_ports,
     "ssh-logins": cmd_ssh_logins,
     "db-list": cmd_db_list,

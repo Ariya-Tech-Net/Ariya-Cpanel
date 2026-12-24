@@ -37,6 +37,8 @@ class PanelSidebar
                 SidebarItem::make('', 'Security', LucideIcons::ShieldCheck)->children(
                     SidebarItem::make('/firewall', 'Firewall', LucideIcons::ShieldCheck),
                     SidebarItem::make('/ssh', 'SSH access', LucideIcons::KeyRound),
+                    SidebarItem::make('/passwords', 'Password protection', LucideIcons::LockKeyhole),
+                    SidebarItem::make('/ftp', 'FTP accounts', LucideIcons::FolderUp),
                 ),
                 ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),

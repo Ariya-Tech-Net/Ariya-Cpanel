@@ -374,3 +374,22 @@ Artisan::command('panel:deploy-hooks', function (App\Services\DeployHooks $hooks
 })->purpose('Start pushes that arrived while another build ran');
 
 Schedule::command('panel:deploy-hooks')->everyMinute()->withoutOverlapping()->runInBackground();
+
+Artisan::command('panel:ftp {--by=}', function (App\Services\ServerHelper $helper) {
+    // Install Pure-FTPd if missing (apt), then turn on the panel's PureDB accounts.
+    App\Services\Activity::as($this->option('by') ? (int) $this->option('by') : null);
+    try {
+        $installed = $helper->call('ftp', ['status'])['installed'] ?? false;
+        $r = $helper->call('ftp', [$installed ? 'setup' : 'install'], null, 1200);
+        $ok = true;
+        $note = 'fail2ban jail: ' . ($r['jail'] ?? '?');
+    } catch (Throwable $e) {
+        $ok = false;
+        $note = $e->getMessage();
+    } finally {
+        cache()->forget('panel.ftp.installing');
+    }
+    App\Services\Activity::log('ftp.setup', 'Pure-FTPd', $ok, $note);
+    $this->info(($ok ? '✔ ' : '✘ ') . $note);
+    app(App\Services\Telegram\Telegram::class)->notifyAdmins(($ok ? '📂 <b>FTP accounts</b> are on' : '⚠️ <b>FTP setup</b> failed') . ' on <b>' . e(App\Services\DeployHooks::host()) . "</b>\n" . e(mb_substr($note, 0, 800)));
+})->purpose('Install or turn on FTP accounts (Pure-FTPd, PureDB)');

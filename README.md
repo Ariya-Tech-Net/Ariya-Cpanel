@@ -53,6 +53,9 @@ encrypted request and response payloads.
   20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
   usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
   per zone or with `/purge` in the bot.
+- **Password protection**: password files (`/etc/nginx/.htpasswd-<name>`) with their users; pick one per site,
+  or take it off again.
+- **FTP accounts**: Pure-FTPd virtual users, each locked into one folder, FTPS, fail2ban.
 - **Push to deploy**: a GitLab or GitHub webhook per project runs its `all.sh` on a push to
   one of its branches (e.g. `develop` on UAT, `main,master` on production) (queued while another build runs); **promotion** sends the same signed request
   to another panel, so UAT can deploy a project on production in one click.
