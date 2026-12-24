@@ -112,6 +112,18 @@ class FakeHelper
                     'version' => Cache::get('fake.pma') ? '5.2.3' : null, 'own' => true, 'gate' => Cache::get('fake.pma', false),
                     'htpasswd' => '/etc/nginx/.htpasswd-pma', 'php_socket' => '/run/php/php8.2-fpm.sock', 'acme_root' => '/var/www/html'],
             },
+            'disk-usage' => $this->disk(),
+            'log-files' => ['ok' => true, 'files' => [
+                ['name' => 'access.log', 'bytes' => 2_811_904, 'modified' => now()->subSeconds(4)->timestamp],
+                ['name' => 'demo-shop.com.access.log', 'bytes' => 9_437_184, 'modified' => now()->subSeconds(2)->timestamp],
+                ['name' => 'demo-shop.com.error.log', 'bytes' => 48_128, 'modified' => now()->subMinutes(37)->timestamp],
+                ['name' => 'error.log', 'bytes' => 12_288, 'modified' => now()->subHours(3)->timestamp],
+            ]],
+            'log-read' => $this->logRead($args),
+            'log-stats' => $this->logStats(),
+            'env-read' => $this->envRead($args[0] ?? ''),
+            'env-write' => $this->envWrite($input ?? []),
+            'env-restore' => $this->envWrite(['path' => $input['path'] ?? '', 'content' => Cache::get('fake.env.prev.' . ($input['path'] ?? ''), '')], $input['version'] ?? null),
             'db-list' => ['ok' => true, 'databases' => Cache::get('fake.dbs', self::DATABASES)],
             'db-create' => $this->dbCreate($input ?? []),
             'site-log' => ['ok' => true, 'lines' => ['(local development: no logs)']],
@@ -190,5 +202,81 @@ class FakeHelper
         Cache::forever('fake.dkim.' . $domain, true);
 
         return ['ok' => true, 'selector' => 'default', 'host' => "default._domainkey.{$domain}", 'value' => 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAfake'];
+    }
+
+    private function disk(): array
+    {
+        $gb = 1_073_741_824;
+
+        return ['ok' => true, 'at' => now()->timestamp, 'disk' => ['size' => 150 * $gb, 'used' => 61 * $gb, 'free' => 89 * $gb], 'projects' => [
+            ['name' => 'demo-shop', 'dir' => '/var/www/sites/demo-shop', 'bytes' => (int) (4.2 * $gb), 'hosted' => false, 'parts' => ['api/storage/app/public' => (int) (2.6 * $gb), 'nuxt/node_modules' => 690_000_000, 'api/vendor' => 210_000_000, '.git' => 160_000_000]],
+            ['name' => 'demo-blog', 'dir' => '/var/www/sites/demo-blog', 'bytes' => (int) (1.1 * $gb), 'hosted' => false, 'parts' => ['storage/app/public' => 540_000_000, 'vendor' => 180_000_000, 'storage/logs' => 96_000_000]],
+            ['name' => 'demo-company.com', 'dir' => '/var/www/hosted/demo-company.com', 'bytes' => 310_000_000, 'hosted' => true, 'parts' => ['public_html' => 300_000_000]],
+        ], 'other' => ['Backups' => (int) (7.9 * $gb), 'MySQL data' => (int) (2.3 * $gb), 'All logs (/var/log)' => (int) (1.4 * $gb), 'nginx logs' => 420_000_000, 'Journal' => 380_000_000, 'apt cache' => 120_000_000]];
+    }
+
+    private function logLines(): array
+    {
+        $paths = ['/', '/products', '/api/products?page=2', '/cart', '/wp-login.php', '/api/orders', '/.env', '/images/hero.webp', '/api/checkout'];
+        $codes = [200, 200, 200, 304, 404, 200, 404, 200, 502];
+        $lines = [];
+        for ($i = 0; $i < 60; $i++) {
+            $t = now()->subSeconds((60 - $i) * 17)->format('d/M/Y:H:i:s O');
+            $k = ($i * 7) % 9;
+            $ip = ['203.0.113.24', '198.51.100.7', '192.0.2.81', '203.0.113.66'][$i % 4];
+            $lines[] = "{$ip} - - [{$t}] \"" . ($k === 8 ? 'POST' : 'GET') . " {$paths[$k]} HTTP/2.0\" {$codes[$k]} " . (1200 + $i * 37) . ' "-" "Mozilla/5.0 (demo)"';
+        }
+
+        return $lines;
+    }
+
+    private function logRead(array $args): array
+    {
+        $lines = $this->logLines();
+        $q = strtolower(implode(' ', array_slice($args, 2)));
+        if (preg_match('/^status:([1-5])(xx|\d\d)$/', $q, $m)) {
+            $want = $m[1] . ($m[2] === 'xx' ? '' : $m[2]);
+            $lines = array_values(array_filter($lines, fn ($l) => preg_match('/" (\d{3}) /', $l, $c) && str_starts_with($c[1], $want)));
+        } elseif ($q !== '') {
+            $lines = array_values(array_filter($lines, fn ($l) => collect(explode(' ', $q))->every(fn ($w) => str_contains(strtolower($l), $w))));
+        }
+
+        return ['ok' => true, 'lines' => array_slice($lines, -(int) ($args[1] ?? 200)), 'matched' => count($lines), 'bytes' => 9_437_184];
+    }
+
+    private function logStats(): array
+    {
+        return ['ok' => true, 'lines' => 50000, 'requests' => 48_212, 'first' => now()->subHours(19)->format('d/M/Y:H:i:s O'), 'last' => now()->format('d/M/Y:H:i:s O'),
+            'status' => ['2xx' => 41_380, '3xx' => 3_904, '4xx' => 2_771, '5xx' => 157],
+            'not_found' => [['key' => '/wp-login.php', 'count' => 812], ['key' => '/.env', 'count' => 406], ['key' => '/favicon.png', 'count' => 233], ['key' => '/old-catalog', 'count' => 61]],
+            'errors' => [['key' => '502 POST /api/checkout', 'count' => 131], ['key' => '504 GET /api/reports/export', 'count' => 26]],
+            'ips' => [['key' => '203.0.113.24', 'count' => 6_120], ['key' => '198.51.100.7', 'count' => 3_402], ['key' => '192.0.2.81', 'count' => 1_877]]];
+    }
+
+    private function envRead(string $path): array
+    {
+        if (! in_array($path, ['/var/www/sites/demo-shop/api/.env', '/var/www/sites/demo-shop/nuxt/.env', '/var/www/sites/demo-blog/.env'], true)) {
+            return ['ok' => false, 'error' => 'not a .env file'];
+        }
+        $default = "APP_NAME=\"Demo Shop\"\nAPP_ENV=production\nAPP_KEY=base64:Zm9vYmFyZGVtb2tleWZvcnRoZWd1aWRlMTIzNDU2\nAPP_DEBUG=false\nAPP_URL=https://api.demo-shop.com\n\n"
+            . "DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_DATABASE=demo_shop\nDB_USERNAME=demo_shop\nDB_PASSWORD=demo-not-a-real-password\n\n"
+            . "QUEUE_CONNECTION=database\nMAIL_MAILER=smtp\nMAIL_HOST=mail.demo-shop.com\nMAIL_PASSWORD=another-demo-secret\nSTRIPE_SECRET=sk_test_demo1234567890\n";
+
+        return ['ok' => true, 'path' => $path, 'content' => Cache::get('fake.env.' . $path, $default), 'versions' => Cache::get('fake.env.versions.' . $path, [])];
+    }
+
+    private function envWrite(array $input, ?string $restored = null): array
+    {
+        $path = (string) ($input['path'] ?? '');
+        $cur = $this->envRead($path);
+        if (! $cur['ok']) {
+            return $cur;
+        }
+        $stamp = now()->format('Y-m-d_His');
+        Cache::forever('fake.env.prev.' . $path, $cur['content']);
+        Cache::forever('fake.env.versions.' . $path, array_slice([$stamp, ...$cur['versions']], 0, 20));
+        Cache::forever('fake.env.' . $path, (string) $input['content']);
+
+        return ['ok' => true, 'path' => $path, 'backup' => $stamp, 'restored' => $restored];
     }
 }

@@ -47,6 +47,12 @@ encrypted request and response payloads.
 - **phpMyAdmin** (Domains → phpMyAdmin): install it once (official release, SHA-256
   checked, or reuse /var/www/phpmyadmin), then `pma.<domain>` for any domain the server
   serves, each with its own certificate and a password gate in front of the MySQL sign-in.
+- **Tools**: a **cron** manager (plain-language schedules, pause/track jobs with their last
+  exit code and output, one switch to stop cron mail); Laravel **queue workers** under pm2;
+  a **.env editor** (secrets masked, a copy kept before every save, restore any of the last
+  20); an nginx **log viewer** (search, 404/5xx filters, top 404s, errors and IPs); **disk
+  usage** per project with a 90%-full Telegram alert; and **Cloudflare cache purge** per site,
+  per zone or with `/purge` in the bot.
 - **Git sites**: clone a repository into a new site (private ones with an encrypted
   token), serve a folder inside it (public, dist), and *Pull latest* from the site page.
 - **Deploy scripts**: every project's `all.sh` is listed with *Run* and *Run all*

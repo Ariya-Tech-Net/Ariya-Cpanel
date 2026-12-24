@@ -24,6 +24,13 @@ class PanelSidebar
                     SidebarItem::make('/phpmyadmin', 'phpMyAdmin', LucideIcons::Database),
                 ),
                 SidebarItem::make('/certificates', 'SSL certificates', LucideIcons::Lock),
+                SidebarItem::make('', 'Tools', LucideIcons::Wrench)->children(
+                    SidebarItem::make('/cron', 'Cron jobs', LucideIcons::Clock),
+                    SidebarItem::make('/queue-workers', 'Queue workers', LucideIcons::Layers),
+                    SidebarItem::make('/env', '.env files', LucideIcons::FileLock),
+                    SidebarItem::make('/logs', 'Logs', LucideIcons::ScrollText),
+                    SidebarItem::make('/disk', 'Disk usage', LucideIcons::HardDrive),
+                ),
                 SidebarItem::make('/backups', 'Backups', LucideIcons::DatabaseBackup),
                 ...(config('panel.mail') ? [SidebarItem::make('', 'Email', LucideIcons::Mail)->children(
                     SidebarItem::make('/mail/domains', 'Email domains', LucideIcons::Mail),

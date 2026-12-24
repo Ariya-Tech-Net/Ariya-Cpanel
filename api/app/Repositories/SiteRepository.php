@@ -431,6 +431,9 @@ class SiteRepository
                 $this->cloudflare->configured()
                     ? ShowAction::link('Point DNS here', route('admin.sites.dns', $site), LucideIcons::Cloud, FormMethods::Post)
                     : null,
+                $this->cloudflare->configured()
+                    ? ShowAction::link('Purge Cloudflare cache', route('admin.sites.purge', $site), LucideIcons::Eraser, FormMethods::Post)
+                    : null,
                 ShowAction::link($site->enabled ? 'Disable' : 'Enable', route('admin.sites.toggle', $site),
                     $site->enabled ? LucideIcons::PowerOff : LucideIcons::Power, FormMethods::Post,
                     $site->enabled ? TailwindClasses::TextWarning : TailwindClasses::TextSuccess),

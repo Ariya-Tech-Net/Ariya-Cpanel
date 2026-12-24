@@ -248,6 +248,106 @@
       ]
     },
     {
+      "id": "cron",
+      "title": "Cron jobs",
+      "image": "cron.png",
+      "intro": "Tools → Cron jobs shows the scheduled commands of the panel user's crontab, the same user the projects run as, in plain words.",
+      "steps": [
+        "Open Tools → Cron jobs. Each row shows when the job runs (Every minute, Every day at 03:30), the command, the project it belongs to, and its last run.",
+        "Click Add cron job. Pick a time from When, or choose Custom and type five fields (minute hour day month weekday). Type the command, e.g. php /var/www/sites/<project>/api/artisan schedule:run.",
+        "Leave Track runs on. A tracked job records its last run time, exit code and output, and cron no longer mails its output. Click the eye on its row to see the output.",
+        "For an existing job, click the activity icon to track it, pause to stop it without losing the line, or the bin to delete it."
+      ],
+      "tips": [
+        "The Mail box at the top tells you if cron is mailing job output. An every-minute job that prints anything sends 1,440 mails a day. Click Stop cron mail to turn all of it off.",
+        "A paused job stays in the crontab, commented out, so Resume brings it back exactly as it was.",
+        "The panel's own scheduler line shows as Panel and cannot be changed here.",
+        "A tracked job whose last run failed shows Failing in red."
+      ]
+    },
+    {
+      "id": "queue-workers",
+      "title": "Queue workers",
+      "image": "queue-workers.png",
+      "intro": "Laravel apps that send mail, notifications or imports in the background need a queue worker. Tools → Queue workers runs them under pm2, which restarts them if they crash and after a reboot.",
+      "steps": [
+        "Open Tools → Queue workers and click Add worker.",
+        "Pick the Laravel app. Optionally type the queues to work on, highest priority first (high,default), and how many tries each job gets.",
+        "Click Start worker. It shows as online with its uptime and restarts.",
+        "Use the row buttons to restart, stop or start a worker, see its log, or remove it."
+      ],
+      "tips": [
+        "Restart workers after every deploy: a running worker keeps the old code in memory until it restarts.",
+        "Each worker also restarts itself every hour (--max-time=3600), which keeps memory use low.",
+        "An app with QUEUE_CONNECTION=sync in its .env runs jobs straight away and needs no worker."
+      ]
+    },
+    {
+      "id": "env-files",
+      "title": ".env files",
+      "image": "env-files.png",
+      "intro": "Tools → .env files lists each project's .env. You can read and change settings without SSH; secrets stay hidden and every save keeps the previous file.",
+      "steps": [
+        "Open Tools → .env files and click the eye on a file. Every setting is listed; passwords, keys and tokens are shown masked (abc••••••yz).",
+        "Click Edit. Change a value, add new lines as KEY=value under Add settings, or list key names under Remove settings.",
+        "Secret fields are empty: leave them empty to keep the current value, or type a new one to replace it.",
+        "Click Save. The panel keeps a copy of the file as it was. Under Previous versions, the restore button puts any of the last 20 back."
+      ],
+      "tips": [
+        "A Laravel app with cached config only sees the change after php artisan config:cache, a redeploy (Run all.sh), or a restart of its queue workers.",
+        "Comments and the order of the file are kept; only the lines you changed are rewritten.",
+        "The panel's own .env is not editable here, so a typo cannot lock you out."
+      ]
+    },
+    {
+      "id": "logs",
+      "title": "Logs",
+      "image": "logs.png",
+      "intro": "Tools → Logs reads the nginx access and error logs of every site, with search and a summary of the busiest pages, errors and visitors.",
+      "steps": [
+        "Open Tools → Logs. The newest-written logs are at the top.",
+        "Click the eye on a log. An access log first shows a summary of its last requests: status codes, top 404s, top 5xx errors and the busiest IPs. Below are the newest lines.",
+        "Click 404s or 5xx errors to see only those lines.",
+        "Click Search… to find lines with words in them (an IP, a path, POST /login) or a status like status:301."
+      ],
+      "tips": [
+        "Many 404s for /wp-login.php or /.env are bots probing for weak sites; they are normal and harmless on a Laravel or Nuxt site.",
+        "A 502 means nginx could not reach the app: check the app in Services & pm2, or PHP-FPM.",
+        "Search looks at the newest 8 MB of the file."
+      ]
+    },
+    {
+      "id": "disk",
+      "title": "Disk usage",
+      "image": "disk.png",
+      "intro": "Tools → Disk usage shows how full the disk is and what takes the space: each project and its biggest folders, backups, MySQL and logs.",
+      "steps": [
+        "Open Tools → Disk usage. The top box shows how full the disk is and how much is free.",
+        "The Projects table shows each project's size with a bar, and its biggest parts (uploads, node_modules, vendor, .git, logs).",
+        "Elsewhere shows backups, MySQL data, logs and caches.",
+        "It is measured every night at 04:10. Click Measure now for fresh numbers; it takes a minute or two."
+      ],
+      "tips": [
+        "Telegram warns the admins when the disk is 90% full.",
+        "Backups are usually the biggest item: lower Keep (days) on the Backups settings, or send them to off-site storage.",
+        "Send /disk to the Telegram bot for the same numbers."
+      ]
+    },
+    {
+      "id": "cache-purge",
+      "title": "Cloudflare cache purge",
+      "intro": "After a deploy, visitors behind Cloudflare may still get old CSS, JS or images from Cloudflare's cache. Purge it from the panel or from Telegram.",
+      "steps": [
+        "On a site's page, click Purge Cloudflare cache. It clears the cache of that site's domain and aliases.",
+        "To clear a whole domain, open DNS zones and click the eraser on its row.",
+        "From Telegram, send /purge example.com, or /purge example.com all for the whole zone, then confirm."
+      ],
+      "tips": [
+        "The Cloudflare API token needs the Zone → Cache Purge permission. If it is missing, the error says so; add it at dash.cloudflare.com → My Profile → API Tokens.",
+        "Purging is safe: Cloudflare just fetches fresh copies from the server on the next visits."
+      ]
+    },
+    {
       "id": "mail-dns-check",
       "title": "Checking email DNS from the domain list",
       "image": "mail-domains.png",
@@ -520,6 +620,18 @@
     {
       "q": "pma.<domain> was not created: \"the certificate failed\". Why?",
       "a": "Let's Encrypt could not reach pma.<domain> on this server. Add a DNS record for pma.<domain> (or a wildcard *.<domain>) pointing at this server's IP. If the domain is on Cloudflare with the proxy on, that works too. Then click + again."
+    },
+    {
+      "q": "I get hundreds of cron mails a day. How do I stop them?",
+      "a": "Open Tools → Cron jobs and click Stop cron mail. That adds MAILTO=\"\" to the crontab, so cron mails nothing. Or track each job: tracked jobs keep their last output on the page instead of mailing it."
+    },
+    {
+      "q": "I changed the .env but the site still uses the old value.",
+      "a": "Laravel apps with cached config read the cache, not the .env. Run all.sh for the project (or php artisan config:cache), and restart its queue workers."
+    },
+    {
+      "q": "Purge says the token has no permission.",
+      "a": "The Cloudflare token saved in Settings needs Zone → Cache Purge. Edit the token at dash.cloudflare.com → My Profile → API Tokens, add the permission, and try again — the token value stays the same."
     }
   ]
 }

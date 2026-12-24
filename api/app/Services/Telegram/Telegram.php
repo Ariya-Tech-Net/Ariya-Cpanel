@@ -34,6 +34,8 @@ class Telegram
         'update' => 'Panel updates',
         'uptime' => 'Which sites are up or down',
         'backups' => 'Backups: last runs, run one now',
+        'purge' => 'Purge Cloudflare cache: /purge example.com',
+        'disk' => 'Disk usage per project',
         'activity' => 'Recent activity',
         'notify' => 'Turn alerts on or off',
         'whoami' => 'Which admin this chat is',

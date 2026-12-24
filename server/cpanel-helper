@@ -68,7 +68,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 11
+HELPER_VERSION = 13
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -1391,7 +1391,26 @@ def db_name(value):
     return value
 
 
+def db_list_from_disk(error):
+    """No MySQL admin login: sizes from the data folder (names are encoded: - is @002d)."""
+    datadir = "/var/lib/mysql"
+    dbs = []
+    if os.path.isdir(datadir):
+        for entry in sorted(os.listdir(datadir)):
+            path = os.path.join(datadir, entry)
+            if not os.path.isdir(path) or entry.startswith("#") or entry in ("lost+found",):
+                continue
+            name = re.sub(r"@([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), entry)
+            tables = len({f.split(".")[0] for f in os.listdir(path) if f.endswith((".ibd", ".frm", ".MYD"))})
+            dbs.append({"name": name, "bytes": du(path, 60) or 0, "tables": tables, "system": name in SYSTEM_DBS, "users": []})
+    out({"ok": True, "databases": dbs, "limited": error})
+
+
 def cmd_db_list(_args):
+    try:
+        sql("SELECT 1", timeout=20)
+    except Refused as e:
+        return db_list_from_disk(str(e))
     rows = sql("SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0), COUNT(t.table_name) "
                "FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name "
                "GROUP BY s.schema_name ORDER BY s.schema_name", timeout=120)
@@ -1794,6 +1813,342 @@ def cmd_pma(args):
 
 
 
+# --------------------------------------------------------------------------
+# Disk usage, nginx logs, .env files
+# --------------------------------------------------------------------------
+HEAVY_PARTS = ["node_modules", "vendor", ".git", "storage/logs", "storage/app/public", ".output", ".nuxt", "public_html"]
+
+
+def du(path, timeout=300):
+    if not os.path.exists(path):
+        return None
+    code, output = run(["du", "-sbx", path], timeout=timeout)
+    try:
+        return int(output.split()[0])
+    except (ValueError, IndexError):
+        return None
+
+
+def cmd_disk_usage(_args):
+    projects = []
+    for root in project_roots():
+        hosted = os.path.realpath(root) == os.path.realpath(CONF["sites_root"])
+        all_roots = set(project_roots())
+        for entry in sorted(os.listdir(root)):
+            pdir = os.path.join(root, entry)
+            if not os.path.isdir(pdir) or os.path.islink(pdir) or entry in NOT_PROJECTS or os.path.realpath(pdir) in all_roots:
+                continue
+            total = du(pdir)
+            if total is None:
+                continue
+            parts = {}
+            for part in [pdir] + [os.path.join(pdir, d) for d in sorted(os.listdir(pdir)) if os.path.isdir(os.path.join(pdir, d)) and not d.startswith(".")]:
+                for heavy in HEAVY_PARTS:
+                    path = os.path.join(part, heavy)
+                    if os.path.isdir(path) and not os.path.islink(path):
+                        size = du(path, 120)
+                        if size and size > 1048576:
+                            parts[os.path.relpath(path, pdir)] = size
+            projects.append({"name": entry, "dir": pdir, "bytes": total, "hosted": hosted,
+                             "parts": dict(sorted(parts.items(), key=lambda kv: -kv[1])[:8])})
+    other = {}
+    for label, path in [("Backups", CONF["backup_root"]), ("nginx logs", "/var/log/nginx"), ("All logs (/var/log)", "/var/log"),
+                        ("Mail", CONF["mail_root"]), ("MySQL data", "/var/lib/mysql"), ("Journal", "/var/log/journal"), ("apt cache", "/var/cache/apt")]:
+        size = du(path, 300)
+        if size is not None:
+            other[label] = size
+    code, df = run(["df", "-B1", "--output=size,used,avail", "/"], timeout=10)
+    size, used, avail = (int(x) for x in df.splitlines()[-1].split()) if code == 0 else (0, 0, 0)
+    out({"ok": True, "disk": {"size": size, "used": used, "free": avail}, "projects": sorted(projects, key=lambda p: -p["bytes"]), "other": other,
+         "at": int(time.time())})
+
+
+NGINX_LOGS = "/var/log/nginx"
+
+
+def log_path(name):
+    name = str(name or "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.log(\.1)?", name):
+        raise Refused("invalid log name")
+    path = os.path.join(NGINX_LOGS, name)
+    if not os.path.isfile(path) or os.path.islink(path):
+        raise Refused("no such log")
+    return path
+
+
+def tail_lines(path, max_bytes=8 * 1048576):
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        fh.seek(max(0, size - max_bytes))
+        data = fh.read().decode("utf-8", "replace")
+    lines = data.splitlines()
+    return lines[1:] if size > max_bytes else lines
+
+
+def cmd_log_files(_args):
+    files = []
+    if os.path.isdir(NGINX_LOGS):
+        for f in sorted(os.listdir(NGINX_LOGS)):
+            path = os.path.join(NGINX_LOGS, f)
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.log(\.1)?", f) and os.path.isfile(path) and not os.path.islink(path):
+                files.append({"name": f, "bytes": os.path.getsize(path), "modified": int(os.path.getmtime(path))})
+    out({"ok": True, "files": files})
+
+
+ACCESS_RE = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\d+|-)(?: "([^"]*)" "([^"]*)")?')
+
+
+def cmd_log_read(args):
+    """log-read <name> [lines] [query]: the last lines, or the last matches of a query.
+    Query: words (all must appear, case-insensitive), or status:404 / status:5xx."""
+    path = log_path(args[0] if args else "")
+    limit = max(10, min(int(args[1]) if len(args) > 1 else 200, 2000))
+    query = " ".join(args[2:]).strip().lower()[:200]
+    lines = tail_lines(path)
+    if query:
+        m = re.fullmatch(r"status:([1-5])(xx|\d\d)", query)
+        if m:
+            want = m.group(1) + ("" if m.group(2) == "xx" else m.group(2))
+            def keep(line):
+                a = ACCESS_RE.match(line)
+                return bool(a) and a.group(5).startswith(want)
+        else:
+            words = query.split()
+            def keep(line):
+                low = line.lower()
+                return all(w in low for w in words)
+        lines = [l for l in lines if keep(l)]
+    out({"ok": True, "lines": lines[-limit:], "matched": len(lines), "bytes": os.path.getsize(path)})
+
+
+def cmd_log_stats(args):
+    path = log_path(args[0] if args else "")
+    lines = tail_lines(path)[-50000:]
+    status, nf, err, ips, agents = {}, {}, {}, {}, {}
+    first = last = None
+    parsed = 0
+    for line in lines:
+        a = ACCESS_RE.match(line)
+        if not a:
+            continue
+        parsed += 1
+        ip, ts, method, url, code = a.group(1), a.group(2), a.group(3), a.group(4), a.group(5)
+        first = first or ts
+        last = ts
+        status[code[0] + "xx"] = status.get(code[0] + "xx", 0) + 1
+        target = url.split("?")[0][:200]
+        if code == "404":
+            nf[target] = nf.get(target, 0) + 1
+        elif code[0] == "5":
+            key = f"{code} {method} {target}"
+            err[key] = err.get(key, 0) + 1
+        ips[ip] = ips.get(ip, 0) + 1
+    top = lambda d, n=10: [{"key": k, "count": v} for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:n]]
+    out({"ok": True, "lines": len(lines), "requests": parsed, "first": first, "last": last, "status": status,
+         "not_found": top(nf), "errors": top(err), "ips": top(ips)})
+
+
+ENV_HISTORY = "env-history"
+
+
+def env_file(path):
+    path = os.path.realpath(str(path or ""))
+    if os.path.basename(path) != ".env" or not os.path.isfile(path):
+        raise Refused("not a .env file")
+    for root in project_roots():
+        rel = os.path.relpath(path, root)
+        if not rel.startswith("..") and 2 <= len(rel.split("/")) <= 4:
+            if os.path.isfile(os.path.join(root, rel.split("/")[0], "server", "cpanel-helper")):
+                raise Refused("the panel's own .env is not edited here")
+            return path
+    raise Refused("that .env is not in a project folder")
+
+
+def env_history_dir(path):
+    d = os.path.join(backup_dir(), ENV_HISTORY, path.strip("/").replace("/", "__"))
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def cmd_env_read(args):
+    path = env_file(args[0] if args else "")
+    hist = os.path.join(CONF["backup_root"], ENV_HISTORY, path.strip("/").replace("/", "__"))
+    versions = sorted(os.listdir(hist), reverse=True) if os.path.isdir(hist) else []
+    out({"ok": True, "path": path, "content": open(path, errors="replace").read()[:262144], "versions": versions[:20]})
+
+
+def cmd_env_write(_args):
+    """stdin {path, content}: saves a copy of the current file first (kept 20 versions)."""
+    data = read_stdin_json()
+    path = env_file(data.get("path"))
+    content = str(data.get("content") or "")
+    if len(content) > 262144 or "\x00" in content:
+        raise Refused("content too large or binary")
+    st = os.stat(path)
+    hist = env_history_dir(path)
+    stamp = time.strftime("%Y-%m-%d_%H%M%S")
+    shutil.copy2(path, os.path.join(hist, stamp))
+    os.chmod(os.path.join(hist, stamp), 0o600)
+    for old in sorted(os.listdir(hist))[:-20]:
+        os.remove(os.path.join(hist, old))
+    write_atomic(path, content if content.endswith("\n") else content + "\n", mode=st.st_mode & 0o777, owner=(st.st_uid, st.st_gid))
+    out({"ok": True, "path": path, "backup": stamp})
+
+
+def cmd_env_restore(_args):
+    data = read_stdin_json()
+    path = env_file(data.get("path"))
+    version = str(data.get("version") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{6}", version):
+        raise Refused("invalid version")
+    src = os.path.join(env_history_dir(path), version)
+    if not os.path.isfile(src):
+        raise Refused("no such version")
+    st = os.stat(path)
+    content = open(src, errors="replace").read()
+    stamp = time.strftime("%Y-%m-%d_%H%M%S")
+    shutil.copy2(path, os.path.join(env_history_dir(path), stamp))
+    write_atomic(path, content, mode=st.st_mode & 0o777, owner=(st.st_uid, st.st_gid))
+    out({"ok": True, "path": path, "restored": version, "backup": stamp})
+
+
+
+# --------------------------------------------------------------------------
+# Security: fail2ban, listening ports, SSH logins
+# --------------------------------------------------------------------------
+JAIL_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def ip_arg(value):
+    import ipaddress
+    try:
+        net = ipaddress.ip_network(str(value or "").strip(), strict=False)
+    except ValueError:
+        raise Refused("not an IP address or network")
+    if net.is_loopback or net.prefixlen < (8 if net.version == 4 else 32):
+        raise Refused("refusing to ban that range")
+    return str(net) if net.num_addresses > 1 else str(net.network_address)
+
+
+def f2b(*args, timeout=30):
+    if not shutil.which("fail2ban-client"):
+        raise Refused("fail2ban is not installed (apt install fail2ban)")
+    code, output = run(["fail2ban-client", *args], timeout=timeout)
+    if code != 0:
+        raise Refused("fail2ban: " + output.strip()[-500:])
+    return output
+
+
+def cmd_f2b(args):
+    """f2b status | f2b ban <jail> <ip> | f2b unban <jail|*> <ip>"""
+    action = args[0] if args else "status"
+    if action == "status":
+        if not shutil.which("fail2ban-client"):
+            return out({"ok": True, "installed": False, "jails": []})
+        listing = f2b("status")
+        m = re.search(r"Jail list:\s*(.*)", listing)
+        jails = []
+        for name in [j.strip() for j in (m.group(1) if m else "").split(",") if j.strip()]:
+            text = f2b("status", name)
+            get = lambda label: (re.search(label + r":\s*(.*)", text) or [None, ""])[1].strip()
+            jails.append({"name": name, "failed_now": int(get("Currently failed") or 0), "failed_total": int(get("Total failed") or 0),
+                          "banned_now": int(get("Currently banned") or 0), "banned_total": int(get("Total banned") or 0),
+                          "banned": get("Banned IP list").split()})
+            try:
+                jails[-1]["bantime"] = int(f2b("get", name, "bantime").strip().split()[-1])
+                jails[-1]["maxretry"] = int(f2b("get", name, "maxretry").strip().split()[-1])
+            except (Refused, ValueError, IndexError):
+                pass
+        return out({"ok": True, "installed": True, "jails": jails, "hardened": os.path.exists("/etc/fail2ban/jail.d/ariya-panel.local")})
+    if action in ("ban", "unban") and len(args) >= 3:
+        jail, ip = args[1], ip_arg(args[2])
+        if action == "unban" and jail == "*":
+            f2b("unban", ip)
+            return out({"ok": True, "ip": ip})
+        if not JAIL_RE.match(jail):
+            raise Refused("invalid jail name")
+        f2b("set", jail, "banip" if action == "ban" else "unbanip", ip)
+        return out({"ok": True, "ip": ip, "jail": jail})
+    if action == "harden":
+        f2b("ping")
+        path = "/etc/fail2ban/jail.d/ariya-panel.local"
+        if len(args) > 1 and args[1] == "off":
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            port = "ssh"
+            code, conf = run(["sshd", "-T"], timeout=20)
+            m = re.search(r"^port (\d+)", conf, re.M) if code == 0 else None
+            if m:
+                port = m.group(1)
+            write_atomic(path, "# Written by Ariya Panel (Security -> Harden SSH jail). Remove the file to undo.\n"
+                         "[sshd]\nenabled = true\nport = " + port + "\nmaxretry = 5\nfindtime = 10m\nbantime = 1d\n"
+                         "bantime.increment = true\nbantime.maxtime = 4w\nignoreip = 127.0.0.1/8 ::1\n", mode=0o644)
+        f2b("reload", timeout=60)
+        return out({"ok": True, "hardened": os.path.exists(path)})
+    raise Refused("usage: f2b status | ban <jail> <ip> | unban <jail> <ip> | harden [off]")
+
+
+def cmd_ports(_args):
+    code, output = run(["ss", "-H", "-ltnup"], timeout=20)
+    if code != 0:
+        raise Refused("ss failed: " + output[-300:])
+    ports = {}
+    for line in output.splitlines():
+        f = line.split()
+        if len(f) < 5:
+            continue
+        proto, local = f[0], f[4]
+        host, _, port = local.rpartition(":")
+        host = host.strip("[]").split("%")[0]
+        public = host not in ("127.0.0.1", "::1", "localhost") and not host.startswith("127.")
+        procs = sorted(set(re.findall(r'\("([^"]+)"', line)))
+        key = (proto, port)
+        row = ports.setdefault(key, {"proto": proto, "port": int(port) if port.isdigit() else port, "public": False, "addresses": [], "process": []})
+        row["public"] = row["public"] or public
+        row["addresses"] = sorted(set(row["addresses"] + [host or "*"]))
+        row["process"] = sorted(set(row["process"] + procs))
+    out({"ok": True, "ports": sorted(ports.values(), key=lambda r: (not r["public"], r["proto"], str(r["port"]).zfill(6)))})
+
+
+SSH_ACCEPT = re.compile(r"Accepted (\S+) for (\S+) from (\S+) port \d+")
+
+
+def cmd_ssh_logins(args):
+    """ssh-logins [since-unix-ts]: accepted SSH logins from the journal (newest last, max 200)."""
+    since = int(args[0]) if args and args[0].isdigit() else int(time.time()) - 7 * 86400
+    logins = []
+    if shutil.which("journalctl"):
+        code, output = run(["journalctl", "-o", "json", "--no-pager", "--since", "@" + str(since),
+                            "_COMM=sshd", "+", "_COMM=sshd-session"], timeout=60)
+        for line in output.splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            m = SSH_ACCEPT.search(str(e.get("MESSAGE", "")))
+            if m:
+                logins.append({"at": int(int(e.get("__REALTIME_TIMESTAMP", "0")) / 1e6), "method": m.group(1), "user": m.group(2), "ip": m.group(3)})
+    if not logins and os.path.isfile("/var/log/auth.log"):
+        year = time.localtime().tm_year
+        for line in tail_lines("/var/log/auth.log", 4 * 1048576):
+            m = SSH_ACCEPT.search(line)
+            if not m:
+                continue
+            try:
+                if re.match(r"^\d{4}-\d\d-\d\dT", line):
+                    import datetime
+                    at = int(datetime.datetime.fromisoformat(line.split()[0]).timestamp())
+                else:
+                    at = int(time.mktime(time.strptime(f"{year} " + " ".join(line.split()[:3]), "%Y %b %d %H:%M:%S")))
+            except ValueError:
+                continue
+            if at >= since:
+                logins.append({"at": at, "method": m.group(1), "user": m.group(2), "ip": m.group(3)})
+    out({"ok": True, "logins": logins[-200:]})
+
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -1818,6 +2173,16 @@ COMMANDS = {
     "status": cmd_status,
     "service": cmd_service,
     "pma": cmd_pma,
+    "disk-usage": cmd_disk_usage,
+    "log-files": cmd_log_files,
+    "log-read": cmd_log_read,
+    "log-stats": cmd_log_stats,
+    "env-read": cmd_env_read,
+    "env-write": cmd_env_write,
+    "env-restore": cmd_env_restore,
+    "f2b": cmd_f2b,
+    "ports": cmd_ports,
+    "ssh-logins": cmd_ssh_logins,
     "db-list": cmd_db_list,
     "db-create": cmd_db_create,
     "backup-scan": cmd_backup_scan,

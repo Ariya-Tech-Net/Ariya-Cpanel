@@ -167,6 +167,8 @@ class Bot
             'activity', 'log' => $this->activity(),
             'uptime' => $this->uptime(),
             'backups', 'backup' => $this->backupsList(),
+            'purge' => $this->askPurge($args),
+            'disk' => $this->disk(),
             'notify' => $this->toggleNotify(),
             'whoami' => $this->whoami(),
             'unlink' => $this->unlink(),
@@ -571,6 +573,49 @@ class Bot
             $site && count($domains) === 1 ? 'secure' : 'issue', $site && count($domains) === 1 ? ['site' => $site->id] : ['domains' => $domains]);
     }
 
+    private function askPurge(string $args): void
+    {
+        $name = strtolower(trim($args));
+        $cf = app(\App\Services\Cloudflare::class);
+        if (! $cf->configured()) {
+            $this->reply('Cloudflare is not connected — add an API token on the panel\'s Settings screen.', [[$this->btn('⬅️ Menu', 'menu')]]);
+
+            return;
+        }
+        if ($name === '') {
+            $this->reply("Which site? Send <code>/purge example.com</code> to purge that hostname, or <code>/purge example.com all</code> for the whole zone.", [[$this->btn('⬅️ Menu', 'menu')]]);
+
+            return;
+        }
+        $all = str_ends_with($name, ' all');
+        $host = trim(preg_replace('/\s+all$/', '', $name));
+        $zone = $cf->zoneFor($host);
+        if (! $zone) {
+            $this->reply('<code>' . Telegram::e($host) . '</code> is not in a zone of the connected Cloudflare account.', [[$this->btn('⬅️ Menu', 'menu')]]);
+
+            return;
+        }
+        $this->ask($all ? '🧹 <b>Purge everything cached for ' . Telegram::e($zone['name']) . '?</b>' : '🧹 <b>Purge the Cloudflare cache of ' . Telegram::e($host) . '?</b>',
+            'purge', ['zone' => $zone['id'], 'hosts' => $all ? null : [$host], 'label' => $all ? $zone['name'] . ' (everything)' : $host]);
+    }
+
+    private function disk(): void
+    {
+        $file = storage_path('app/disk.json');
+        $d = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        if (! $d) {
+            $this->reply('💽 Not measured yet — it runs every night, or click "Measure now" in Tools → Disk usage.', [[$this->btn('⬅️ Menu', 'menu')]]);
+
+            return;
+        }
+        $fmt = fn ($b) => \Illuminate\Support\Number::fileSize($b, 1);
+        $pct = $d['disk']['size'] ? round($d['disk']['used'] / $d['disk']['size'] * 100) : 0;
+        $lines = collect($d['projects'])->take(12)->map(fn ($p) => '• <b>' . Telegram::e($p['name']) . '</b> ' . $fmt($p['bytes']))->implode("\n");
+        $other = collect($d['other'])->map(fn ($b, $k) => '• ' . Telegram::e($k) . ' ' . $fmt($b))->implode("\n");
+        $this->reply("💽 <b>Disk</b> {$pct}% used · " . $fmt($d['disk']['free']) . ' free' . "\n<i>measured " . \Illuminate\Support\Carbon::createFromTimestamp($d['at'])->diffForHumans() . "</i>\n\n{$lines}\n\n{$other}",
+            [[$this->btn('⬅️ Menu', 'menu')]]);
+    }
+
     private function askRenew(string $args): void
     {
         $name = strtolower(trim($args));
@@ -637,6 +682,11 @@ class Bot
                     $this->reply('⏳ Issuing the certificate for <b>' . Telegram::e($site->domain) . '</b>… (up to a minute)');
                     $msg = $this->sites->secure($site);
                     $this->reply((str_contains($msg, 'not issued') ? '❌ ' : '✅ ') . Telegram::e($msg), [[$this->btn('🌐 ' . $site->domain, 'site:' . $site->id), $this->btn('⬅️ Menu', 'menu')]]);
+                    break;
+                case 'purge':
+                    app(\App\Services\Cloudflare::class)->purge($args['zone'], $args['hosts']);
+                    Activity::log('cloudflare.purge', $args['label'], true, 'from Telegram');
+                    $this->reply('✅ Cloudflare cache purged: <b>' . Telegram::e($args['label']) . '</b>.', $back);
                     break;
                 case 'renew':
                     $this->reply('⏳ Renewing <b>' . Telegram::e($args['name']) . '</b>…');

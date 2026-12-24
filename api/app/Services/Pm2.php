@@ -70,6 +70,45 @@ class Pm2
         return $app;
     }
 
+    /** Laravel queue workers (pm2 apps running artisan queue:work or horizon). */
+    public function workers(): array
+    {
+        return array_values(array_filter($this->list(), fn ($a) => $a['worker']));
+    }
+
+    public function startWorker(string $dir, string $name, ?string $queue, int $tries): void
+    {
+        $php = Artisan::php();
+        $args = ['start', $php, '--name', $name, '--cwd', $dir, '--interpreter', 'none', '--time', '--', 'artisan', 'queue:work',
+            '--sleep=3', "--tries={$tries}", '--max-time=3600', ...($queue ? ["--queue={$queue}"] : [])];
+        if ($this->fake()) {
+            $demo = cache('fake.workers', []);
+            $demo[] = ['name' => $name, 'cwd' => $dir, 'args' => array_slice($args, 11)];
+            cache()->forever('fake.workers', $demo);
+            Activity::trace('pm2 ' . implode(' ', array_slice($args, 0, 3)) . ' …', true, "[PM2] Starting {$php} in fork_mode (1 instance)\n[PM2] Done.", 380);
+
+            return;
+        }
+        $this->run($args);
+        $this->run(['save']);
+    }
+
+    public function deleteWorker(int $id): array
+    {
+        $app = $this->find($id) ?? throw new HelperException("pm2 has no process {$id}.");
+        if (! $app['worker']) {
+            throw new HelperException('Only queue workers are removed here.');
+        }
+        if ($this->fake()) {
+            cache()->forever('fake.workers', array_values(array_filter(cache('fake.workers', []), fn ($w) => $w['name'] !== $app['name'])));
+        } else {
+            $this->run(['delete', (string) $id]);
+            $this->run(['save']);
+        }
+
+        return $app;
+    }
+
     /** @return array{out: array<int, string>, err: array<int, string>} */
     public function logs(array $app, int $lines = 200): array
     {
@@ -116,6 +155,8 @@ class Pm2
             'script' => $env['pm_exec_path'] ?? null,
             'out_log' => $env['pm_out_log_path'] ?? null,
             'err_log' => $env['pm_err_log_path'] ?? null,
+            'args' => array_values(array_map('strval', (array) ($env['args'] ?? []))),
+            'worker' => in_array('queue:work', array_map('strval', (array) ($env['args'] ?? [])), true) || in_array('horizon', array_map('strval', (array) ($env['args'] ?? [])), true),
         ];
     }
 
@@ -165,6 +206,7 @@ class Pm2
             'pid' => $status === 'online' ? 41000 + $id : null, 'uptime_since' => $status === 'online' ? $since : null,
             'restarts' => $restarts, 'cpu' => $status === 'online' ? 0.3 : 0, 'memory' => $mem, 'user' => 'deploy',
             'cwd' => '/var/www/sites/' . ($cwd[strtok($name, ':')] ?? 'demo'), 'script' => '.output/server/index.mjs', 'out_log' => null, 'err_log' => null,
+            'args' => [], 'worker' => false,
         ];
 
         return [
@@ -172,6 +214,10 @@ class Pm2
             $row(1, 'DemoCrm:3001', 'online', 141_000_000, 0),
             $row(2, 'DemoDocs:3002', 'stopped', 0, 5),
             $row(3, 'AriyaCpanel:3120', 'online', 96_000_000, 0),
+            ...array_map(fn ($w, $i) => ['id' => 10 + $i, 'name' => $w['name'], 'port' => null, 'status' => 'online', 'pid' => 42010 + $i, 'uptime_since' => now()->subHours(5 + $i)->timestamp,
+                'restarts' => 0, 'cpu' => 0.1, 'memory' => 64_000_000, 'user' => 'deploy', 'cwd' => $w['cwd'], 'script' => '/usr/bin/php8.2', 'out_log' => null, 'err_log' => null,
+                'args' => $w['args'], 'worker' => true], cache('fake.workers', [['name' => 'demo-shop-queue', 'cwd' => '/var/www/sites/demo-shop/api', 'args' => ['artisan', 'queue:work', '--sleep=3', '--tries=3', '--max-time=3600']]]),
+                array_keys(cache('fake.workers', [0]))),
         ];
     }
 }

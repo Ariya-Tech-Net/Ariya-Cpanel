@@ -313,3 +313,20 @@ Artisan::command('panel:webmail {--install} {--mail=} {--by=}', function () {
     $state['finished_at'] = now()->toIso8601String();
     $webmail->writeState($state);
 })->purpose('Webmail and the mail service: install Roundcube and add mail.<domain> sites, or turn mail on/off');
+
+Artisan::command('panel:disk', function (App\Services\ServerHelper $helper) {
+    try {
+        $r = $helper->call('disk-usage', [], null, 1800);
+        file_put_contents(storage_path('app/disk.json'), json_encode($r));
+        $this->info('Measured ' . count($r['projects']) . ' projects.');
+        $pct = $r['disk']['size'] ? $r['disk']['used'] / $r['disk']['size'] * 100 : 0;
+        if ($pct >= 90 && ! cache('panel.disk.warned')) {
+            cache()->put('panel.disk.warned', true, now()->addDay());
+            app(App\Services\Telegram\Telegram::class)->notifyAdmins('⚠️ Disk ' . round($pct) . '% full on ' . parse_url((string) config('app.url'), PHP_URL_HOST) . ' — ' . Illuminate\Support\Number::fileSize($r['disk']['free'], 1) . ' free.');
+        }
+    } finally {
+        cache()->forget('panel.disk.running');
+    }
+})->purpose('Measure disk usage per project (Tools → Disk usage)');
+
+Schedule::command('panel:disk')->dailyAt('04:10')->withoutOverlapping()->runInBackground();

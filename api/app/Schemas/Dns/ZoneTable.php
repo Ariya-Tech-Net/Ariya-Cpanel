@@ -16,6 +16,7 @@ class ZoneTable extends ResourceTable
             TableColumn::text('status', 'Status')->badgeColors(['active' => BadgeColor::Green, 'pending' => BadgeColor::Amber]),
             TableColumn::text('plan', 'Plan'),
             TableColumn::text('name_servers', 'Name servers')->notSortable(),
+            TableColumn::actions(),
         ];
     }
 
@@ -47,6 +48,10 @@ class ZoneTable extends ResourceTable
             'status' => $z['status'],
             'plan' => $z['plan'],
             'name_servers' => implode(', ', $z['name_servers'] ?? []),
+            'actions' => [
+                ColumnAction::linkAction(route('admin.dns.purge', $z['id']), \AriyaTech\DynamicUI\enums\LucideIcons::Eraser, null,
+                    \AriyaTech\DynamicUI\enums\TailwindClasses::TextWarning, null, \AriyaTech\DynamicUI\enums\FormMethods::Post),
+            ],
         ];
     }
 }

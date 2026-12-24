@@ -38,6 +38,19 @@ class Cloudflare
             ->timeout(20);
     }
 
+    /** Purge the edge cache: some hostnames, or the whole zone. Needs the Zone → Cache Purge permission. */
+    public function purge(string $zoneId, ?array $hosts = null): void
+    {
+        try {
+            $this->send('POST', "zones/{$zoneId}/purge_cache", $hosts ? ['hosts' => array_values($hosts)] : ['purge_everything' => true]);
+        } catch (HelperException $e) {
+            if (str_contains($e->getMessage(), 'Authentication') || str_contains($e->getMessage(), '10000')) {
+                throw new HelperException($e->getMessage() . ' — the API token needs the "Zone → Cache Purge" permission (edit it at dash.cloudflare.com → My Profile → API Tokens).');
+            }
+            throw $e;
+        }
+    }
+
     /** @return array<string, mixed> */
     private function send(string $method, string $uri, array $data = []): array
     {

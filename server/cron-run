@@ -1,0 +1,16 @@
+#!/bin/sh
+# Ariya Panel cron runner:  cron-run <id> <command...>
+# Runs the command and keeps its exit code, timing and last 50 output lines for the
+# panel's Cron page. It prints nothing, so cron sends no mail for it.
+id=$1; shift
+case "$id" in ''|*[!a-z0-9]*) exit 0 ;; esac
+dir=$(cd "$(dirname "$0")/.." && pwd)/api/storage/app/cron
+mkdir -p "$dir" 2>/dev/null
+tmp="$dir/$id.$$.tmp"
+start=$(date +%s)
+"$@" > "$tmp" 2>&1
+code=$?
+tail -n 50 "$tmp" > "$dir/$id.out" 2>/dev/null
+rm -f "$tmp"
+echo "$start $(date +%s) $code" > "$dir/$id.last"
+exit 0
