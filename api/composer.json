@@ -7,7 +7,7 @@
     "license": "SEE LICENSE IN ../LICENSE",
     "require": {
         "php": "^8.2",
-        "ariya-tech/dynamic-ui": "^1.31.0",
+        "ariya-tech/dynamic-ui": "^1.31.2",
         "bacon/bacon-qr-code": "^3.0",
         "laravel/framework": "^11.31",
         "laravel/sanctum": "^4.0",

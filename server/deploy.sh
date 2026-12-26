@@ -21,12 +21,13 @@ setenv() { # setenv <file> <KEY> <value>
 
 # ---- API ------------------------------------------------------------------------
 cd "$DIR/api"
-# DynamicUI moved from a private GitLab repo to github.com/Ariya-Tech-Net/DynamicUI-PHP.
-# An old git checkout of it in vendor/ holds the same tag names, which makes composer's
-# fetch fail ("would clobber existing tag"), so drop it and let composer clone it again.
+# DynamicUI moved from a private GitLab repo to github.com/Ariya-Tech-Net/DynamicUI-PHP,
+# whose tags point at different commits. Local tags in an old git checkout in vendor/
+# would make composer's fetch fail ("would clobber existing tag"), so drop them; the
+# files stay in place and composer fetches the tags again.
 DUI=vendor/ariya-tech/dynamic-ui
-if [ -d "$DUI/.git" ] && ! git -C "$DUI" remote -v 2>/dev/null | grep -q 'github.com.Ariya-Tech-Net/DynamicUI-PHP'; then
-  rm -rf "$DUI"
+if [ -d "$DUI/.git" ]; then
+  git -C "$DUI" tag -l | xargs -r git -C "$DUI" tag -d >/dev/null 2>&1 || true
 fi
 composer install --no-dev --optimize-autoloader --no-interaction --quiet
 

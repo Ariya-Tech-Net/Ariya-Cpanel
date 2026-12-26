@@ -4,15 +4,15 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b9c4d5f64b53d5d905637eb0038eb394",
+    "content-hash": "cd15dbad7e7c8186f219a0bf7a1edb4b",
     "packages": [
         {
             "name": "ariya-tech/dynamic-ui",
-            "version": "v1.31.1",
+            "version": "v1.31.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Ariya-Tech-Net/DynamicUI-PHP.git",
-                "reference": "47313b881eeacb84db6633ffe9f450e634c7e2d0"
+                "reference": "e38fa41f8d449c447d219b42480117f462d55e21"
             },
             "require": {
                 "illuminate/contracts": "^10.0 || ^11.0 || ^12.0",
@@ -63,7 +63,7 @@
                 "laravel",
                 "tables"
             ],
-            "time": "2026-12-24T21:21:58+00:00"
+            "time": "2026-12-26T10:22:11+00:00"
         },
         {
             "name": "bacon/bacon-qr-code",
