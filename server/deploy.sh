@@ -15,26 +15,19 @@ API=${API_DOMAIN:-api.$BASE}
 export NUXT_PORT=${NUXT_PORT:-3120} PANEL_PM2_NAME=${PANEL_PM2_NAME:-AriyaCpanel}
 [ -s "$HOME/.nvm/nvm.sh" ] && { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; }
 
-# Private DynamicUI packages: point git at the credentialed URLs for this run only
-# (nothing is written to ~/.gitconfig). Both the https and ssh spellings are mapped.
-n=0
-map() { export "GIT_CONFIG_KEY_$n=url.$1.insteadOf" "GIT_CONFIG_VALUE_$n=$2"; n=$((n+1)); }
-if [ -n "${DYNAMIC_UI_PHP_GIT_URL:-}" ]; then
-  map "$DYNAMIC_UI_PHP_GIT_URL" "https://gitlab.com/ariya-projects/dynamicui/php.git"
-fi
-if [ -n "${DYNAMIC_UI_NUXT_GIT_URL:-}" ]; then
-  map "$DYNAMIC_UI_NUXT_GIT_URL" "https://gitlab.com/ariya-projects/dynamicui/nuxt.git"
-  map "$DYNAMIC_UI_NUXT_GIT_URL" "git@gitlab.com:ariya-projects/dynamicui/nuxt.git"
-  map "$DYNAMIC_UI_NUXT_GIT_URL" "ssh://git@gitlab.com/ariya-projects/dynamicui/nuxt.git"
-fi
-export GIT_CONFIG_COUNT=$n
-
 setenv() { # setenv <file> <KEY> <value>
   if grep -q "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else echo "$2=$3" >> "$1"; fi
 }
 
 # ---- API ------------------------------------------------------------------------
 cd "$DIR/api"
+# DynamicUI moved from a private GitLab repo to github.com/Ariya-Tech-Net/DynamicUI-PHP.
+# An old git checkout of it in vendor/ holds the same tag names, which makes composer's
+# fetch fail ("would clobber existing tag"), so drop it and let composer clone it again.
+DUI=vendor/ariya-tech/dynamic-ui
+if [ -d "$DUI/.git" ] && ! git -C "$DUI" remote -v 2>/dev/null | grep -q 'github.com.Ariya-Tech-Net/DynamicUI-PHP'; then
+  rm -rf "$DUI"
+fi
 composer install --no-dev --optimize-autoloader --no-interaction --quiet
 
 if [ ! -f .env ]; then

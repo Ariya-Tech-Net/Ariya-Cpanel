@@ -4,15 +4,15 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cc7e6b410db813bd4dd968389ae9b112",
+    "content-hash": "b9c4d5f64b53d5d905637eb0038eb394",
     "packages": [
         {
             "name": "ariya-tech/dynamic-ui",
             "version": "v1.31.1",
             "source": {
                 "type": "git",
-                "url": "https://gitlab.com/ariya-projects/dynamicui/php.git",
-                "reference": "a905b5745ef9f50a6c0c3044802d5ec11ee86216"
+                "url": "https://github.com/Ariya-Tech-Net/DynamicUI-PHP.git",
+                "reference": "47313b881eeacb84db6633ffe9f450e634c7e2d0"
             },
             "require": {
                 "illuminate/contracts": "^10.0 || ^11.0 || ^12.0",
@@ -52,7 +52,7 @@
                 ]
             },
             "license": [
-                "proprietary"
+                "SEE LICENSE IN LICENSE"
             ],
             "description": "Data-driven admin UI toolkit — describe forms, tables and detail pages in PHP and ship them to the frontend as JSON.",
             "keywords": [
@@ -63,7 +63,7 @@
                 "laravel",
                 "tables"
             ],
-            "time": "2026-12-21T18:11:34+00:00"
+            "time": "2026-12-24T21:21:58+00:00"
         },
         {
             "name": "bacon/bacon-qr-code",

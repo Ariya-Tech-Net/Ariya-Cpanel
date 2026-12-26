@@ -77,7 +77,7 @@
     "repositories": {
         "dynamic-ui": {
             "type": "git",
-            "url": "https://gitlab.com/ariya-projects/dynamicui/php.git",
+            "url": "https://github.com/Ariya-Tech-Net/DynamicUI-PHP.git",
             "no-api": true
         }
     }
