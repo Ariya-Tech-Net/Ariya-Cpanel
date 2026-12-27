@@ -20,6 +20,7 @@ Install (done by server/setup-root.sh):
     echo '<panel-user> ALL=(root) NOPASSWD: /usr/local/sbin/cpanel-helper' > /etc/sudoers.d/cpanel-helper
 """
 
+import calendar
 import glob
 import json
 import os
@@ -50,6 +51,8 @@ CONF = {
     "dkim_trustedhosts": "/etc/opendkim/TrustedHosts",
     "mail_root": "/var/mail/vhosts",
     "letsencrypt_live": "/etc/letsencrypt/live",
+    # Certificates the panel stores itself (Cloudflare Origin CA, pasted): <dir>/<name>/.
+    "custom_certs": "/etc/ssl/ariya-panel",
     "postfix_sni_map": "/etc/postfix/vmail_ssl.map",
     "dovecot_conf": "/etc/dovecot/dovecot.conf",
     "projects_root": "/var/www/sites,/var/www",
@@ -70,7 +73,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 17
+HELPER_VERSION = 18
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -292,7 +295,7 @@ def render_vhost(cfg):
     blocks = [MANAGED_MARK, f"# domain: {dom}", f"# type: {cfg['type']}", ""]
 
     if cfg["ssl"]:
-        live = os.path.join(CONF["letsencrypt_live"], cfg["cert_name"])
+        live = cert_dir(cfg["cert_name"])
         if cfg["force_https"]:
             http = f"""server {{
     listen 80;
@@ -489,7 +492,7 @@ def cmd_site_adopt(_args):
 
     write_atomic(adopt_meta_path(dom), json.dumps(meta), mode=0o600)
     nginx_reload()
-    cert = re.search(r"ssl_certificate\s+/etc/letsencrypt/live/([^/\s]+)/", text)
+    cert = re.search(r"ssl_certificate\s+(?:/etc/letsencrypt/live|" + re.escape(CONF["custom_certs"]) + r")/([^/\s]+)/", text)
     out({"ok": True, "domain": dom, "aliases": hosts[1:], "config": text, "file": name, "nginx_test": output[-2000:],
          "ssl": bool(cert), "cert_name": cert.group(1) if cert else None})
 
@@ -557,8 +560,7 @@ def cmd_site_apply(_args):
         raise Refused("max_body_mb must be between 1 and 2048")
     if cfg["ssl"]:
         cfg["cert_name"] = cert_name(data.get("cert_name") or cfg["domain"])
-        live = os.path.join(CONF["letsencrypt_live"], cfg["cert_name"])
-        if not os.path.exists(os.path.join(live, "fullchain.pem")):
+        if not cert_dir(cfg["cert_name"]):
             raise Refused(f"certificate '{cfg['cert_name']}' does not exist; issue it first")
 
     conf_path, link_path, site_dir = site_paths(cfg["domain"])
@@ -717,6 +719,92 @@ def cmd_site_log(args):
 # Certificates
 # --------------------------------------------------------------------------
 
+def cert_dir(name):
+    """The folder holding fullchain.pem + privkey.pem for a certificate name: certbot's
+    live folder first, else the panel's own store. None when neither has it."""
+    for root in (CONF["letsencrypt_live"], CONF["custom_certs"]):
+        d = os.path.join(root, name)
+        if os.path.isfile(os.path.join(d, "fullchain.pem")):
+            return d
+    return None
+
+
+def is_custom_cert(name):
+    return os.path.isfile(os.path.join(CONF["custom_certs"], name, "fullchain.pem")) \
+        and not os.path.isfile(os.path.join(CONF["letsencrypt_live"], name, "fullchain.pem"))
+
+
+def x509_info(pem_path):
+    """Subject, issuer, serial, dates, SHA-256 fingerprint, key and names of the first certificate in a PEM file."""
+    code, text = run(["openssl", "x509", "-in", pem_path, "-noout", "-subject", "-issuer", "-serial", "-startdate", "-enddate",
+                      "-fingerprint", "-sha256", "-ext", "subjectAltName", "-nameopt", "RFC2253"], timeout=15)
+    if code != 0:
+        raise Refused(f"cannot read {pem_path}: " + text[-500:])
+    info = {"subject": None, "issuer": None, "serial": None, "not_before": None, "not_after": None, "fingerprint": None, "domains": []}
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("subject="):
+            info["subject"] = line.split("=", 1)[1].strip()
+        elif line.startswith("issuer="):
+            info["issuer"] = line.split("=", 1)[1].strip()
+        elif line.startswith("serial="):
+            info["serial"] = line.split("=", 1)[1].strip()
+        elif line.startswith("notBefore="):
+            info["not_before"] = line.split("=", 1)[1].strip()
+        elif line.startswith("notAfter="):
+            info["not_after"] = line.split("=", 1)[1].strip()
+        elif "Fingerprint=" in line:
+            info["fingerprint"] = line.split("=", 1)[1].strip()
+        elif "Subject Alternative Name" in line and i + 1 < len(lines):
+            info["domains"] = [n.strip()[4:] for n in lines[i + 1].split(",") if n.strip().startswith("DNS:")]
+    if not info["domains"] and info["subject"]:
+        cn = re.search(r"(?:^|,)CN=([^,]+)", info["subject"])
+        info["domains"] = [cn.group(1).strip().lower()] if cn else []
+    code, key = run(["openssl", "x509", "-in", pem_path, "-noout", "-text"], timeout=15)
+    m = re.search(r"Public Key Algorithm:\s*(\S+)", key)
+    bits = re.search(r"Public-Key:\s*\((\d+) bit\)", key)
+    info["key"] = ((m.group(1) if m else "?") + (f" {bits.group(1)} bit" if bits else "")).replace("rsaEncryption", "RSA").replace("id-ecPublicKey", "ECDSA")
+    return info
+
+
+def _not_after_ts(not_after):
+    try:
+        return calendar.timegm(time.strptime(" ".join(not_after.replace(" GMT", "").split()), "%b %d %H:%M:%S %Y"))
+    except (ValueError, AttributeError):
+        return None
+
+
+def _days_left(not_after):
+    end = _not_after_ts(not_after)
+    return None if end is None else int((end - time.time()) // 86400)
+
+
+def custom_certificates():
+    certs = []
+    root = CONF["custom_certs"]
+    if not os.path.isdir(root):
+        return certs
+    for name in sorted(os.listdir(root)):
+        d = os.path.join(root, name)
+        if not CERT_NAME_RE.match(name) or not os.path.isfile(os.path.join(d, "fullchain.pem")):
+            continue
+        try:
+            info = x509_info(os.path.join(d, "fullchain.pem"))
+        except Refused:
+            continue
+        meta = {}
+        try:
+            meta = json.load(open(os.path.join(d, "meta.json")))
+        except (OSError, ValueError):
+            pass
+        days = _days_left(info["not_after"])
+        certs.append({"name": name, "domains": info["domains"], "source": meta.get("source") or "uploaded",
+                      "expires_at": time.strftime("%Y-%m-%d %H:%M:%S+00:00", time.gmtime(_not_after_ts(info["not_after"]))) if days is not None else info["not_after"],
+                      "valid": days is not None and days > 0, "days_left": days if days is not None else 0,
+                      "dir": d, "cert_path": os.path.join(d, "fullchain.pem"), "key_path": os.path.join(d, "privkey.pem")})
+    return certs
+
+
 def parse_certbot_certificates(text):
     certs = []
     current = None
@@ -750,7 +838,143 @@ def cmd_cert_list(_args):
     code, output = run(["certbot", "certificates"], timeout=120)
     if code != 0:
         raise Refused("certbot certificates failed: " + output[-2000:])
-    out({"ok": True, "certificates": parse_certbot_certificates(output)})
+    certs = parse_certbot_certificates(output)
+    for c in certs:
+        c["source"] = "letsencrypt"
+        c["dir"] = os.path.dirname(c["cert_path"]) if c.get("cert_path") else os.path.join(CONF["letsencrypt_live"], c["name"])
+    names = {c["name"] for c in certs}
+    certs += [c for c in custom_certificates() if c["name"] not in names]
+    out({"ok": True, "certificates": certs})
+
+
+def cmd_cert_show(args):
+    """cert-show <name>: details, files and the public PEM (never the private key) of one certificate."""
+    if not args:
+        raise Refused("usage: cert-show <name>")
+    name = cert_name(args[0])
+    d = cert_dir(name)
+    if not d:
+        raise Refused(f"certificate '{name}' does not exist")
+    files = {}
+    for key, fname in (("fullchain", "fullchain.pem"), ("cert", "cert.pem"), ("chain", "chain.pem"), ("privkey", "privkey.pem")):
+        p = os.path.join(d, fname)
+        if os.path.exists(p):
+            real = os.path.realpath(p)
+            files[key] = {"path": p, "real": real if real != p else None, "bytes": os.path.getsize(real)}
+    info = x509_info(os.path.join(d, "fullchain.pem"))
+    meta = {}
+    try:
+        meta = json.load(open(os.path.join(d, "meta.json")))
+    except (OSError, ValueError):
+        pass
+    pem = open(os.path.join(d, "fullchain.pem"), errors="replace").read()
+    if "PRIVATE KEY" in pem:
+        pem = ""  # never hand out a key, even one pasted into the wrong file
+    out({"ok": True, "name": name, "dir": d, "source": "uploaded" if is_custom_cert(name) else "letsencrypt",
+         **({"source": meta.get("source") or "uploaded"} if is_custom_cert(name) else {}),
+         "meta": {k: meta[k] for k in ("cloudflare_id", "created_at", "requested_validity") if k in meta},
+         "files": files, "info": info, "days_left": _days_left(info["not_after"]),
+         "pem": pem[:65536], "used_by": cert_references(name),
+         "renewal": f"/etc/letsencrypt/renewal/{name}.conf" if os.path.isfile(f"/etc/letsencrypt/renewal/{name}.conf") else None})
+
+
+def _custom_name(value):
+    name = cert_name(value)
+    if os.path.exists(os.path.join(CONF["letsencrypt_live"], name)):
+        raise Refused(f"'{name}' is a Let's Encrypt certificate name already; pick another name")
+    return name
+
+
+def _custom_folder(name):
+    root = CONF["custom_certs"]
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    os.chmod(root, 0o700)
+    d = os.path.join(root, name)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def cmd_cert_csr(_args):
+    """stdin {name, hostnames}: a new private key (kept here, root only) and its CSR, for Cloudflare's Origin CA."""
+    data = read_stdin_json()
+    name = _custom_name(data.get("name"))
+    hosts = data.get("hostnames") or []
+    if not isinstance(hosts, list) or not hosts or len(hosts) > 50:
+        raise Refused("hostnames must be a non-empty list of at most 50")
+    hosts = list(dict.fromkeys(("*." + domain(h[2:])) if str(h).startswith("*.") else domain(h) for h in hosts))
+    d = _custom_folder(name)
+    key = os.path.join(d, "privkey.pem.pending")
+    code, output = run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key], timeout=60)
+    if code != 0:
+        raise Refused("openssl could not make a key: " + output[-500:])
+    os.chmod(key, 0o600)
+    code, csr = run(["openssl", "req", "-new", "-key", key, "-subj", "/CN=" + hosts[0].replace("*.", "", 1)], timeout=30)
+    if code != 0 or "BEGIN CERTIFICATE REQUEST" not in csr:
+        raise Refused("openssl could not make the CSR: " + csr[-500:])
+    out({"ok": True, "name": name, "hostnames": hosts, "csr": csr[csr.index("-----BEGIN"):].strip() + "\n"})
+
+
+def _pem_blocks(text, kind):
+    return re.findall(r"-----BEGIN " + kind + r"-----\s+[A-Za-z0-9+/=\s]+?-----END " + kind + r"-----", text or "")
+
+
+def cmd_cert_install(_args):
+    """stdin {name, certificate, private_key?, source, cloudflare_id?, requested_validity?}: store a
+    certificate the panel did not get from certbot. Without private_key, the key cert-csr made is used."""
+    data = read_stdin_json()
+    name = _custom_name(data.get("name"))
+    certs = _pem_blocks(data.get("certificate"), "CERTIFICATE")
+    if not certs:
+        raise Refused("the certificate must be PEM text (-----BEGIN CERTIFICATE----- …)")
+    d = _custom_folder(name)
+    pending = os.path.join(d, "privkey.pem.pending")
+    key_text = str(data.get("private_key") or "").strip()
+    if key_text:
+        m = re.search(r"-----BEGIN ((?:RSA |EC |ENCRYPTED )?PRIVATE KEY)-----\s+[A-Za-z0-9+/=\s]+?-----END \1-----", key_text)
+        if not m or "ENCRYPTED" in m.group(1):
+            raise Refused("the private key must be unencrypted PEM text (-----BEGIN PRIVATE KEY----- …)")
+        key_text = m.group(0)
+    elif os.path.isfile(pending):
+        key_text = open(pending).read().strip()
+    else:
+        raise Refused("no private key: paste the one Cloudflare showed with the certificate")
+    with tempfile.TemporaryDirectory() as tmp:
+        cert_tmp, key_tmp = os.path.join(tmp, "c.pem"), os.path.join(tmp, "k.pem")
+        open(cert_tmp, "w").write("\n".join(certs) + "\n")
+        fd = os.open(key_tmp, os.O_WRONLY | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(key_text + "\n")
+        c1, cert_pub = run(["openssl", "x509", "-in", cert_tmp, "-noout", "-pubkey"], timeout=15)
+        c2, key_pub = run(["openssl", "pkey", "-in", key_tmp, "-pubout"], timeout=15)
+        if c1 != 0:
+            raise Refused("that is not a readable certificate: " + cert_pub[-300:])
+        if c2 != 0:
+            raise Refused("that is not a readable private key: " + key_pub[-300:])
+        if cert_pub.strip() != key_pub.strip():
+            raise Refused("the private key does not belong to this certificate")
+        info = x509_info(cert_tmp)
+    write_atomic(os.path.join(d, "fullchain.pem"), "\n".join(certs) + "\n", mode=0o644)
+    write_atomic(os.path.join(d, "cert.pem"), certs[0] + "\n", mode=0o644)
+    if len(certs) > 1:
+        write_atomic(os.path.join(d, "chain.pem"), "\n".join(certs[1:]) + "\n", mode=0o644)
+    elif os.path.exists(os.path.join(d, "chain.pem")):
+        os.remove(os.path.join(d, "chain.pem"))
+    write_atomic(os.path.join(d, "privkey.pem"), key_text + "\n", mode=0o600)
+    if os.path.exists(pending):
+        os.remove(pending)
+    source = str(data.get("source") or "uploaded")
+    meta = {"source": source if source in ("cloudflare", "uploaded") else "uploaded",
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if re.fullmatch(r"[0-9]{1,64}", str(data.get("cloudflare_id") or "")):
+        meta["cloudflare_id"] = str(data["cloudflare_id"])
+    if str(data.get("requested_validity") or "").isdigit():
+        meta["requested_validity"] = int(data["requested_validity"])
+    write_atomic(os.path.join(d, "meta.json"), json.dumps(meta), mode=0o600)
+    if cert_references(name):
+        ok, output = nginx_test()
+        if ok:
+            nginx_reload()
+    out({"ok": True, "name": name, "dir": d, "domains": info["domains"], "not_after": info["not_after"]})
 
 
 def cmd_cert_issue(_args):
@@ -780,11 +1004,12 @@ def cmd_cert_issue(_args):
 
 
 def cert_references(name):
-    pattern = f"/live/{name}/"
+    patterns = [f"/live/{name}/", os.path.join(CONF["custom_certs"], name) + "/"]
     hits = []
     for path in glob.glob("/etc/nginx/sites-enabled/*") + ["/etc/postfix/main.cf", "/etc/dovecot/conf.d/10-ssl.conf", "/etc/postfix/vmail_ssl.map"]:
         try:
-            if pattern in open(os.path.realpath(path), errors="replace").read():
+            text = open(os.path.realpath(path), errors="replace").read()
+            if any(p in text for p in patterns):
                 hits.append(os.path.basename(path))
         except OSError:
             continue
@@ -798,6 +1023,9 @@ def cmd_cert_delete(args):
     refs = cert_references(name)
     if refs:
         raise Refused(f"certificate '{name}' is still used by: " + ", ".join(refs))
+    if is_custom_cert(name) or (not cert_dir(name) and os.path.isdir(os.path.join(CONF["custom_certs"], name))):
+        shutil.rmtree(os.path.join(CONF["custom_certs"], name))
+        out({"ok": True})
     code, output = run(["certbot", "delete", "--cert-name", name, "--non-interactive"], timeout=120)
     if code != 0:
         raise Refused("certbot delete failed: " + output[-2000:])
@@ -808,6 +1036,9 @@ def cmd_cert_renew(args):
     if not args:
         raise Refused("usage: cert-renew <name> [--force]")
     name = cert_name(args[0])
+    if is_custom_cert(name):
+        raise Refused(f"'{name}' is not a Let's Encrypt certificate, so it does not renew here. "
+                      "Make a new one with the same name (Cloudflare origin certificate) to replace it.")
     cmd = ["certbot", "renew", "--cert-name", name, "--non-interactive", "--no-random-sleep-on-renew"]
     if "--force" in args[1:]:
         cmd.append("--force-renewal")
@@ -1457,6 +1688,45 @@ def cmd_db_create(_args):
         sql(f"GRANT ALL PRIVILEGES ON `{name}`.* TO '{user}'@'{host}'")
     sql("FLUSH PRIVILEGES")
     out({"ok": True, "database": name, "user": user})
+
+
+DOWNLOADS_DIR = ".downloads"
+
+
+def cmd_db_dump(args):
+    """db-dump <database>: a gzip'd mysqldump in <backup_root>/.downloads, owned by the panel
+    user (0600), for the panel to send and then delete. Leftovers older than an hour go."""
+    if not args or not BACKUP_DB_RE.match(args[0]):
+        raise Refused("usage: db-dump <database>")
+    name = args[0]
+    if name in ("information_schema", "performance_schema"):
+        raise Refused(f"{name} is not a real database and cannot be dumped")
+    if not sql(f"SELECT schema_name FROM information_schema.schemata WHERE schema_name = '{name}'"):
+        raise Refused(f"database {name} does not exist")
+    folder = os.path.join(backup_dir(), DOWNLOADS_DIR)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    owner = CONF["site_owner"] or "root"
+    shutil.chown(folder, owner, owner)
+    for old in glob.glob(os.path.join(folder, "*")):
+        if time.time() - os.path.getmtime(old) > 3600:
+            os.remove(old)
+    path = os.path.join(folder, f"{name}-{time.strftime('%Y-%m-%d_%H%M')}-{random.randrange(16**8):08x}.sql.gz")
+    tmp = path + ".part"
+    dump = subprocess.Popen(mysql_base("mysqldump") + ["--single-transaction", "--quick", "--triggers", "--routines", "--events",
+                            "--no-tablespaces", "--default-character-set=utf8mb4", name], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with open(tmp, "wb") as fh:
+        gz = subprocess.Popen(["gzip", "-6"], stdin=dump.stdout, stdout=fh)
+        dump.stdout.close()
+        gz.wait(timeout=3600)
+        err = dump.stderr.read().decode(errors="replace")
+        dump.wait(timeout=60)
+    if dump.returncode != 0 or gz.returncode != 0:
+        os.remove(tmp)
+        raise Refused("mysqldump failed: " + (err.strip()[-1000:] or "no output"))
+    os.replace(tmp, path)
+    shutil.chown(path, owner, owner)
+    os.chmod(path, 0o600)
+    out({"ok": True, "file": path, "bytes": os.path.getsize(path)})
 
 
 # Folders under a projects root that are not projects.
@@ -2737,6 +3007,9 @@ COMMANDS = {
     "site-disk": cmd_site_disk,
     "site-log": cmd_site_log,
     "cert-list": cmd_cert_list,
+    "cert-show": cmd_cert_show,
+    "cert-csr": cmd_cert_csr,
+    "cert-install": cmd_cert_install,
     "cert-issue": cmd_cert_issue,
     "cert-delete": cmd_cert_delete,
     "cert-renew": cmd_cert_renew,
@@ -2770,6 +3043,7 @@ COMMANDS = {
     "ssh-logins": cmd_ssh_logins,
     "db-list": cmd_db_list,
     "db-create": cmd_db_create,
+    "db-dump": cmd_db_dump,
     "backup-scan": cmd_backup_scan,
     "backup-run": cmd_backup_run,
     "backup-list": cmd_backup_list,

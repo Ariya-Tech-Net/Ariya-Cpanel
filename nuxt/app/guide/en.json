@@ -184,8 +184,8 @@
       "intro": "Domains → Push to deploy runs a project's all.sh each time you push to one of its branches on GitLab or GitHub. You don't have to sign in to the server.",
       "steps": [
         "Open Domains → Push to deploy. Every project with an all.sh is listed. Click + on its row to turn on its hook.",
-        "The hook's page shows a URL and a Secret. In GitLab open the project → Settings → Webhooks → Add new webhook. Paste the URL, put the Secret in Secret token, tick Push events, keep SSL verification on, and click Add webhook.",
-        "If the project folder holds several repositories (api and nuxt, or api, panels and web), the hook's page lists each under Code on this server with its branch and commit, and the GitLab steps name them. Add the same webhook, with the same URL and secret, to each one.",
+        "The hook's page shows a URL and a Secret. Click GitLab webhooks (or GitHub webhooks) at the top to open the repository's webhook settings in a new tab. Click Add new webhook, paste the URL, put the Secret in Secret token, tick Push events, keep SSL verification on, and click Add webhook.",
+        "If the project folder holds several repositories (api and nuxt, or api, panels and web), the hook's page lists each under Code on this server with its branch and commit, and has a webhooks button for each. Add the same webhook, with the same URL and secret, to each one.",
         "Push to one of the branches shown in the title (Edit → Branches changes them, e.g. develop on UAT, main,master on production). The panel checks the secret and starts all.sh. Telegram tells you, and the run's log is in Deploy scripts.",
         "Click Deploy now to run it without a push."
       ],
@@ -219,15 +219,22 @@
       "title": "SSL certificates",
       "image": "certificates.png",
       "steps": [
-        "Open SSL certificates to see every Let's Encrypt certificate on the server, with Days left and Status.",
-        "Press Issue certificate, type the Domains it should cover and press Issue certificate.",
-        "In the list, the circular-arrow button renews a certificate if it is due; the other one forces a renewal now.",
+        "Open SSL certificates. Every certificate on the server is listed with what it covers, its Source (Let's Encrypt, Cloudflare origin or Uploaded), its Path on the server, Days left and Status.",
+        "Press Issue Let's Encrypt, type the Domains it should cover and press Issue certificate.",
+        "Press Cloudflare origin certificate to get one from Cloudflare instead: type the Hostnames (wildcards such as *.example.com are allowed), pick how long it is Valid for and press Create certificate. The key is made on this server and Cloudflare only signs it.",
+        "Already made one in the Cloudflare dashboard? Press Paste a certificate, give it a name and paste the Origin Certificate and its Private key.",
+        "Click the eye button on a row to view a certificate: what it covers, issuer, expiry, fingerprint, the path of each file (full chain, certificate, chain, private key), the two nginx lines that use it, who uses it, and the public certificate text.",
+        "On that page, Use for <site> switches a panel site to the certificate when it covers all the site's names. For Let's Encrypt certificates, Renew if due and Force renew now are there too.",
         "The bin button deletes a certificate. It is refused while a site still uses it."
       ],
       "tips": [
-        "Certificates renew automatically before they expire; Expiring soon (20 days or less) means renewal has been failing — check that the domain still points here.",
-        "Wildcard certificates (*.example.com) are not supported; list each name instead.",
-        "Test mode uses Let's Encrypt staging — useful to check a domain without hitting rate limits; browsers do not trust it."
+        "Let's Encrypt certificates renew automatically before they expire. Expiring soon (20 days or less) means renewal has been failing: check that the domain still points here.",
+        "A Cloudflare origin certificate works only behind the Cloudflare proxy (orange cloud), with the zone's SSL/TLS mode on Full or Full (strict). Browsers that reach the server directly do not trust it.",
+        "Cloudflare origin and uploaded certificates are not renewed by the panel. Before one expires, create a new one with the same name (Replace on its page): sites using it pick it up at once.",
+        "Creating Cloudflare origin certificates uses the API token on Settings, which needs the Zone → SSL and Certificates → Edit permission.",
+        "The private key is never shown again after it is saved. It stays on the server, readable by root only, in /etc/ssl/ariya-panel/<name>/.",
+        "Let's Encrypt wildcard certificates (*.example.com) are not supported; list each name, or use a Cloudflare origin certificate.",
+        "Test mode uses Let's Encrypt staging. It's useful to check a domain without hitting rate limits, but browsers do not trust it."
       ]
     },
     {
@@ -261,11 +268,13 @@
         "Open Databases. App databases are linked to their project. A database no project uses is marked Unused?.",
         "Click Create database. Type a name and a user. Keep the generated password, or type your own.",
         "Click Create. The user gets every right on that database only. Put the three values in the project's .env (DB_DATABASE, DB_USERNAME, DB_PASSWORD).",
+        "Click the download button on a database's row to get a copy of it as a .sql.gz file (a full mysqldump). It opens in a new tab and the download starts when the dump is ready, which can take a while for a large database.",
         "Click phpMyAdmin to open the database in the browser."
       ],
       "tips": [
         "If the panel has no MySQL admin login, the page shows a Limited view: sizes come from the data folder, and new databases can't be made. The page says how to fix it.",
-        "Unused? only means no project's .env names the database. Check it in phpMyAdmin before deleting it there."
+        "Unused? only means no project's .env names the database. Check it in phpMyAdmin before deleting it there.",
+        "A download link works for 30 minutes after the page loads. If it says the link expired, reload Databases and click again. Every download is recorded in the Activity log."
       ]
     },
     {

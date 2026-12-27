@@ -19,7 +19,7 @@ uygulamaları da dahil. **Laravel 11** (API) ve **Nuxt 4** ile, Ariya Tech'in **
 - **Mevcut siteleri içe aktarma**: elle yazılmış nginx dosyalarını dosya başına tek tıkla ya da *Tümünü içe aktar* ile
   panelin yönetimine alın. Dosyalar değiştirilmeden taşınır, `nginx -t` ile denetlenir, hata olursa geri alınır ve
   istediğiniz zaman geri verilebilir.
-- **SSL sertifikaları**: listeleme, alma, yenileme, silme (kullanımdaki sertifika silinmez).
+- **SSL sertifikaları**: Let's Encrypt (alma, yenileme), API ile oluşturulan (wildcard destekli) veya yapıştırılan Cloudflare Origin sertifikaları ve her sertifika için dosya yolları, ayrıntıları ve açık PEM metniyle bir sayfa; bir siteyi onu kapsayan herhangi bir sertifikaya geçirme. Kullanımdaki sertifika silinmez.
 - **DNS**: Cloudflare bölgeleri ve kayıtları (Zone Read + DNS Edit yetkili bir API token gerekir).
 - **E-posta**, mevcut bir Postfix/Dovecot sanal posta veritabanında: alan adları (her satırda canlı MX/SPF/DKIM/DMARC
   denetimi ve hatalıysa *DNS'i yayınla* düğmesi), hesaplar, yönlendirmeler ve catch-all, DKIM anahtarları, posta kuyruğu.
@@ -47,7 +47,7 @@ uygulamaları da dahil. **Laravel 11** (API) ve **Nuxt 4** ile, Ariya Tech'in **
 - **FTP hesapları**: her biri tek bir klasöre kilitli Pure-FTPd sanal kullanıcıları, FTPS ve fail2ban ile.
 - **Push ile dağıtım**: proje başına bir GitLab veya GitHub webhook'u, dallarına push yapılınca `all.sh` çalıştırır
   (ör. UAT'de `develop`, üretimde `main,master`); **terfi** projeyi UAT'den tek tıkla üretime dağıtır.
-- **Veritabanları**: her MySQL veritabanı boyutu, tabloları, kullanıcıları ve kullanan projesiyle; veritabanı ve kullanıcı oluşturma.
+- **Veritabanları**: her MySQL veritabanı boyutu, tabloları, kullanıcıları ve kullanan projesiyle; veritabanı ve kullanıcı oluşturma, bir veritabanını `.sql.gz` dökümü olarak indirme.
 - **Güvenlik**: fail2ban hapisleri ve engellenen IP'ler, açık portlar, SSH anahtarları, son 7 günün SSH girişleri
   ve yeni bir IP'den girişte uyarı.
 - **Git siteleri**: bir depoyu yeni bir siteye klonlayın, site sayfasından son değişiklikleri çekin.

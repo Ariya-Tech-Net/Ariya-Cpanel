@@ -37,7 +37,7 @@
     ["deploy-hooks", "Push to deploy", "GitHub or GitLab webhooks per project, with branch lists for UAT and production."],
     ["php-versions", "PHP versions", "PHP 7.4 to 8.5 side by side, each with Laravel's extensions."],
     ["app-errors", "App errors", "New errors from every Laravel app, grouped and sent to Telegram."],
-    ["certificates", "SSL", "Every certificate with its days left, plus issue and renew."],
+    ["certificates", "SSL", "Every certificate with its path and days left: Let's Encrypt, or Cloudflare origin certificates."],
     ["backups", "Backups", "Nightly backups, off-site copies, one-click restore and restore tests."],
     ["mail-domains", "Email", "Mail domains with a live MX, SPF, DKIM and DMARC check."],
     ["firewall", "Security", "fail2ban, banned IPs and the ports open to the internet."],

@@ -64,6 +64,24 @@ class SecurityToolsTest extends TestCase
         $this->getJson('/api/admin/dynamic-page?path=/databases')->assertSee('crm_prod');
     }
 
+    public function test_database_download(): void
+    {
+        $page = json_encode($this->getJson('/api/admin/dynamic-page?path=/databases')->json());
+        $this->assertMatchesRegularExpression('#databases\\\\/demo_shop\\\\/download\\?admin=\\d+&expires=\\d+&signature=#', $page);
+        $url = \App\Http\Controllers\Admin\ServerSecurityController::downloadUrl('demo_shop');
+
+        $this->get(str_replace('signature=', 'signature=x', $url))->assertStatus(403)->assertSee('expired');
+        $res = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/gzip');
+        $this->assertStringContainsString('demo_shop-', $res->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('fake dump of demo_shop', gzdecode(file_get_contents($dump = $res->baseResponse->getFile()->getPathname())));
+        @unlink($dump); // sent responses delete it; a test response is never sent
+        $this->assertDatabaseHas('activity_logs', ['action' => 'database.download', 'subject' => 'demo_shop', 'success' => true]);
+
+        $this->get(\App\Http\Controllers\Admin\ServerSecurityController::downloadUrl('nope'))->assertStatus(422);
+        $this->travel(31)->minutes();
+        $this->get($url)->assertStatus(403);
+    }
+
     public function test_push_to_deploy_and_promotion(): void
     {
         $state = storage_path('app/deploy-scripts.json');
@@ -93,7 +111,8 @@ class SecurityToolsTest extends TestCase
         $this->postJson("/api/admin/deploy-hooks/{$hook->id}/promote")->assertStatus(422);
         $this->putJson("/api/admin/deploy-hooks/{$hook->id}", ['branch' => 'main', 'enabled' => true, 'promote_url' => 'https://api-cpanel.example.com/api/hooks/deploy/' . \Illuminate\Support\Str::uuid(), 'promote_secret' => 'other-secret'])->assertOk();
         $this->postJson("/api/admin/deploy-hooks/{$hook->id}/promote")->assertOk()->assertSee('api-cpanel.example.com');
-        $this->getJson('/api/admin/dynamic-page?path=' . urlencode("/deploy-hooks/{$hook->id}"))->assertOk()->assertSee($hook->uuid);
+        $this->getJson('/api/admin/dynamic-page?path=' . urlencode("/deploy-hooks/{$hook->id}"))->assertOk()->assertSee($hook->uuid)
+            ->assertSee('GitLab webhooks')->assertSee('https:\/\/gitlab.com\/demo-company\/crm-api\/-\/hooks', false);
         $this->assertStringNotContainsString('other-secret', json_encode($this->getJson('/api/admin/dynamic-page?path=' . urlencode("/deploy-hooks/{$hook->id}/edit"))->json()));
     }
 

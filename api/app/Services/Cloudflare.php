@@ -71,6 +71,40 @@ class Cloudflare
         return $body;
     }
 
+    /** Validity choices Cloudflare's Origin CA accepts, in days. */
+    public const ORIGIN_VALIDITY = [7, 30, 90, 365, 730, 1095, 5475];
+
+    /**
+     * A Cloudflare Origin CA certificate for a CSR (the key stays on the server).
+     * Trusted by Cloudflare's edge only: for proxied (orange-cloud) names, with the
+     * zone's SSL mode on Full or Full (strict). Needs Zone → SSL and Certificates → Edit.
+     *
+     * @return array{id: string, certificate: string, hostnames: array<int, string>, expires_on: string}
+     */
+    public function createOriginCertificate(string $csr, array $hostnames, int $validityDays): array
+    {
+        try {
+            $result = $this->send('POST', 'certificates', [
+                'csr' => $csr,
+                'hostnames' => array_values($hostnames),
+                'request_type' => 'origin-rsa',
+                'requested_validity' => $validityDays,
+            ])['result'];
+        } catch (HelperException $e) {
+            if (preg_match('/Authentication|10000|1016|permission|Unauthorized/i', $e->getMessage())) {
+                throw new HelperException($e->getMessage() . ' — the API token needs the "Zone → SSL and Certificates → Edit" permission for these zones (edit it at dash.cloudflare.com → My Profile → API Tokens).');
+            }
+            throw $e;
+        }
+
+        return [
+            'id' => (string) ($result['id'] ?? ''),
+            'certificate' => (string) ($result['certificate'] ?? ''),
+            'hostnames' => $result['hostnames'] ?? $hostnames,
+            'expires_on' => (string) ($result['expires_on'] ?? ''),
+        ];
+    }
+
     public function verifyToken(): string
     {
         $body = $this->send('GET', 'user/tokens/verify');

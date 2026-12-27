@@ -24,6 +24,9 @@ Route::post('telegram/webhook', \App\Http\Controllers\TelegramWebhookController:
 Route::post('hooks/deploy/{uuid}', [\App\Http\Controllers\Admin\DeployHookController::class, 'receive'])->whereUuid('uuid')->middleware('throttle:30,1')->name('hooks.receive');
 
 Route::prefix('admin')->name('admin.')->group(function () {
+    // A database dump: opened in a new tab, so it carries a signed, expiring link instead of the bearer token.
+    Route::get('databases/{name}/download', [\App\Http\Controllers\Admin\ServerSecurityController::class, 'databaseDownload'])
+        ->where('name', '[A-Za-z0-9_-]{1,64}')->middleware('throttle:20,1')->name('databases.download');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
     Route::post('login/two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:60,1')->name('login.two-factor');
 
@@ -63,6 +66,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Certificates (named by certbot's certificate name, which contains dots)
         Route::get('certificates', [CertificateController::class, 'index'])->name('certificates.index');
         Route::post('certificates', [CertificateController::class, 'store'])->name('certificates.store');
+        Route::post('certificates/cloudflare', [CertificateController::class, 'cloudflare'])->name('certificates.cloudflare');
+        Route::post('certificates/upload', [CertificateController::class, 'upload'])->name('certificates.upload');
+        Route::post('certificates/{name}/use', [CertificateController::class, 'use'])->where('name', '[a-z0-9.\-]+')->name('certificates.use');
         Route::post('certificates/{name}/renew', [CertificateController::class, 'renew'])->where('name', '[a-z0-9.\-]+')->name('certificates.renew');
         Route::delete('certificates/{name}', [CertificateController::class, 'destroy'])->where('name', '[a-z0-9.\-]+')->name('certificates.destroy');
 

@@ -94,7 +94,8 @@ if systemctl cat "$FPM_UNIT" >/dev/null 2>&1; then
   PROTECT=$(systemctl show "$FPM_UNIT" -p ProtectSystem --value 2>/dev/null || true)
   DROPIN=/etc/systemd/system/$FPM_UNIT.d/ariya-panel.conf
   if [ -n "$PROTECT" ] && [ "$PROTECT" != no ]; then
-    RW="/etc/nginx /etc/letsencrypt"
+    mkdir -p -m 700 /etc/ssl/ariya-panel   # the helper's own certificate store (Cloudflare origin certificates)
+    RW="/etc/nginx /etc/letsencrypt /etc/ssl/ariya-panel"
     for d in /etc/postfix /etc/dovecot /etc/opendkim /etc/roundcube; do [ -d "$d" ] && RW="$RW $d"; done
     WANT="# Ariya Panel: let the root helper write nginx configs and certificates (written by setup-root.sh).
 [Service]

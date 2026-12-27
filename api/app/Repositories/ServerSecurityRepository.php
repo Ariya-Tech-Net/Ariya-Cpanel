@@ -184,9 +184,14 @@ class ServerSecurityRepository
         return $show->section(TableSection::make($dbs->where('system', false)->count() . ' databases', LucideIcons::Database, 'No databases.')->columns([
             ShowColumn::make('name', 'Database'), ShowColumn::make('project', 'Project'), ShowColumn::make('size', 'Size'), ShowColumn::make('tables', 'Tables'), ShowColumn::make('users', 'Users'),
             ShowColumn::badge('kind', 'Kind', ['App' => BadgeColor::Blue, 'System' => BadgeColor::Gray, 'Unused?' => BadgeColor::Amber]),
+            ShowColumn::actions(),
         ])->rows($dbs->map(fn ($d) => ['id' => $d['name'], 'name' => $d['name'], 'project' => implode(', ', $owner[$d['name']] ?? []) ?: '—',
             'size' => Number::fileSize($d['bytes'], 1), 'tables' => $d['tables'], 'users' => implode(', ', $d['users']) ?: '—',
-            'kind' => $d['system'] ? 'System' : (isset($owner[$d['name']]) ? 'App' : 'Unused?')])->all())->sortableColumns([]));
+            'kind' => $d['system'] ? 'System' : (isset($owner[$d['name']]) ? 'App' : 'Unused?'),
+            'actions' => $limited || in_array($d['name'], ['information_schema', 'performance_schema'], true) ? [] : [
+                (new ColumnAction(\App\Http\Controllers\Admin\ServerSecurityController::downloadUrl($d['name']), iconName: LucideIcons::Download))
+                    ->tooltip('Download (.sql.gz)')->toArray(),
+            ]])->all())->sortableColumns([]));
     }
 
     public function databaseForm(): DynamicForm

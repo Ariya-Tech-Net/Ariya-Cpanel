@@ -58,6 +58,26 @@ class DeployHookRepository
         }, $scripts))->sortableColumns([]));
     }
 
+    /**
+     * The repository's webhook settings page, from the repo as repos() gives it
+     * ("host/group/project"; a host-less "group/project" is taken as gitlab.com).
+     * GitHub: /settings/hooks; GitLab (also self-hosted): /-/hooks.
+     */
+    public static function webhooksUrl(string $repo): ?string
+    {
+        $parts = explode('/', trim($repo, '/'));
+        if (count($parts) < 2 || ! preg_match('#^[A-Za-z0-9._~/-]+$#', $repo)) {
+            return null;
+        }
+        $host = str_contains($parts[0], '.') ? strtolower(array_shift($parts)) : 'gitlab.com';
+        if (count($parts) < 2) {
+            return null;
+        }
+        $path = implode('/', $parts);
+
+        return $host === 'github.com' ? "https://github.com/{$path}/settings/hooks" : "https://{$host}/{$path}/-/hooks";
+    }
+
     public function show(DeployHook $h): DynamicShow
     {
         $repos = app(DeployHooks::class)->repos($h);
@@ -68,6 +88,10 @@ class DeployHookRepository
                 ShowAction::link('Edit', "/deploy-hooks/{$h->id}/edit", LucideIcons::Pen),
                 ShowAction::link('Deploy now', route('admin.hooks.run', $h), LucideIcons::Rocket, FormMethods::Post, TailwindClasses::TextSuccess),
                 $h->promote_url ? ShowAction::link('Promote to ' . parse_url($h->promote_url, PHP_URL_HOST), route('admin.hooks.promote', $h), LucideIcons::ArrowUpFromLine, FormMethods::Post, TailwindClasses::TextSuccess) : null,
+                ...array_map(fn ($r) => ($url = self::webhooksUrl($r['repo']))
+                    ? ShowAction::link((str_contains($url, '://github.com/') ? 'GitHub' : 'GitLab') . ' webhooks' . (count($repos) > 1 ? ' · ' . ($r['folder'] === '.' ? $h->project : $r['folder']) : ''),
+                        $url, str_contains($url, '://github.com/') ? LucideIcons::Github : LucideIcons::Gitlab)
+                    : null, $repos),
                 ShowAction::link('New secret', route('admin.hooks.secret', $h), LucideIcons::KeyRound, FormMethods::Post, TailwindClasses::TextWarning),
                 ShowAction::link('Remove hook', route('admin.hooks.destroy', $h), LucideIcons::Trash2, FormMethods::Delete, TailwindClasses::TextDanger),
                 ShowAction::link('All projects', '/deploy-hooks', LucideIcons::ArrowLeft),

@@ -19,7 +19,9 @@ encrypted request and response payloads.
 - **Import existing sites**: take the hand-written nginx files already on the server under
   the panel with one click per file, or *Import all*. Files are moved unchanged, checked
   with `nginx -t`, rolled back on failure, editable in the panel, and can be handed back at any time.
-- **SSL certificates**: list, issue, renew, delete (a certificate still in use can't be deleted).
+- **SSL certificates**: Let's Encrypt (issue, renew), Cloudflare origin certificates made through the API
+  (wildcards allowed) or pasted in, and a page per certificate with its file paths, details and public PEM;
+  switch a site to any certificate that covers it. A certificate still in use can't be deleted.
 - **DNS**: Cloudflare zones and records (needs an API token with Zone Read + DNS Edit).
 - **Email** on an existing Postfix/Dovecot virtual-mail database: domains (with a live
   MX/SPF/DKIM/DMARC check per row and a *Publish DNS* button when one is wrong), accounts,
@@ -71,7 +73,7 @@ encrypted request and response payloads.
   one of its branches (e.g. `develop` on UAT, `main,master` on production) (queued while another build runs); **promotion** sends the same signed request
   to another panel, so UAT can deploy a project on production in one click.
 - **Databases**: every MySQL database with size, tables, users and the project using it;
-  create a database and its user.
+  create a database and its user, download one as a `.sql.gz` dump.
 - **Security**: fail2ban jails and banned IPs (ban, unban, *Harden SSH jail*), the ports open
   to the internet, the panel user's SSH keys (add, remove; never the last one), the SSH
   sign-ins of the last 7 days, and a Telegram alert on sign-ins from a new IP.

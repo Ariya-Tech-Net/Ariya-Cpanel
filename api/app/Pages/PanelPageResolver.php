@@ -16,7 +16,6 @@ use App\Repositories\SiteRepository;
 use App\Schemas\Admin\ActivityTable;
 use App\Schemas\Admin\AdminTable;
 use App\Schemas\Certificates\CertificateForm;
-use App\Schemas\Certificates\CertificateTable;
 use App\Schemas\Dns\RecordTable;
 use App\Schemas\Dns\ZoneTable;
 use App\Schemas\Mail\ForwarderTable;
@@ -58,8 +57,11 @@ class PanelPageResolver implements PageResolver
             'server-sites' => fn () => $this->page(DynamicPage::show(app(ServerRepository::class)->serverSitesPage())),
 
             // ---- SSL --------------------------------------------------------
-            'certificates' => fn () => $this->table(new CertificateTable, 'SSL certificates', LucideIcons::Lock, "Let's Encrypt certificates on this server"),
+            'certificates' => fn (Request $r) => $this->page(DynamicPage::show(app(\App\Repositories\CertificateRepository::class)->page($r->boolean('fresh')))),
             'certificates/create' => fn () => $this->page(DynamicPage::form((new CertificateForm)->build())),
+            'certificates/cloudflare' => fn (Request $r) => $this->page(DynamicPage::form(app(\App\Repositories\CertificateRepository::class)->cloudflareForm($r->query('name') ?: null))),
+            'certificates/upload' => fn (Request $r) => $this->page(DynamicPage::form(app(\App\Repositories\CertificateRepository::class)->uploadForm($r->query('name') ?: null))),
+            'certificates/{name}' => fn ($name) => ($p = app(\App\Repositories\CertificateRepository::class)->show($name)) ? $this->page(DynamicPage::show($p)) : null,
 
             // ---- DNS (Cloudflare) -------------------------------------------
             'dns' => fn () => $this->cloudflare(fn () => $this->table(new ZoneTable, 'DNS zones', LucideIcons::Network, 'Domains on your Cloudflare account')),

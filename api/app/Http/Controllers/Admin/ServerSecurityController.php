@@ -116,4 +116,43 @@ class ServerSecurityController extends Controller
 
         return $this->ok("Database {$data['database']} and user {$data['user']} created. Put DB_DATABASE={$data['database']}, DB_USERNAME={$data['user']} and the password in the project's .env.", '/databases');
     }
+
+    /** How long a Download link on the Databases page works after the page was loaded. */
+    public const DOWNLOAD_MINUTES = 30;
+
+    /** The signed link a Databases row's Download button opens (in a new tab, so no bearer token). */
+    public static function downloadUrl(string $database): string
+    {
+        return \Illuminate\Support\Facades\URL::temporarySignedRoute('admin.databases.download',
+            now()->addMinutes(self::DOWNLOAD_MINUTES), ['name' => $database, 'admin' => auth('sanctum')->id()]);
+    }
+
+    /**
+     * A gzip'd SQL dump of one database. Reached through a signed, expiring link made for
+     * the signed-in admin (see downloadUrl); the dump is made by the root helper, sent,
+     * then deleted.
+     */
+    public function databaseDownload(Request $request, string $name)
+    {
+        $admin = \App\Models\Admin::query()->find((int) $request->query('admin'));
+        if (! $request->hasValidSignature() || ! $admin) {
+            return response('This download link has expired. Reload the Databases page and press Download again.', 403)
+                ->header('Content-Type', 'text/plain; charset=utf-8');
+        }
+        Activity::as($admin->id);
+        @set_time_limit(0);
+        try {
+            $r = $this->helper->call('db-dump', [$name], null, 3600);
+        } catch (HelperException $e) {
+            Activity::log('database.download', $name, false, $e->getMessage());
+
+            return response('The dump failed: ' . $e->getMessage(), 422)->header('Content-Type', 'text/plain; charset=utf-8');
+        }
+        Activity::log('database.download', $name, true, \Illuminate\Support\Number::fileSize($r['bytes'], 1));
+
+        return response()->download($r['file'], $name . '-' . now()->format('Y-m-d_Hi') . '.sql.gz', [
+            'Content-Type' => 'application/gzip',
+            'Cache-Control' => 'no-store',
+        ])->deleteFileAfterSend();
+    }
 }

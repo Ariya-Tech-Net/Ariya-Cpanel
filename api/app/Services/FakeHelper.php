@@ -59,6 +59,17 @@ class FakeHelper
         return ['ok' => true, 'root' => '/var/backups/ariya-panel', 'files' => $files, 'free' => 61_203_283_968];
     }
 
+    private function dbDump(string $name): array
+    {
+        if (! collect(Cache::get('fake.dbs', self::DATABASES))->contains('name', $name)) {
+            return ['ok' => false, 'error' => "database {$name} does not exist"];
+        }
+        $file = storage_path('app/fake-dump-' . bin2hex(random_bytes(4)) . '.sql.gz');
+        file_put_contents($file, gzencode("-- local development: a fake dump of {$name}\nCREATE TABLE demo (id INT PRIMARY KEY);\n"));
+
+        return ['ok' => true, 'file' => $file, 'bytes' => filesize($file)];
+    }
+
     private function dbCreate(array $input): array
     {
         $dbs = Cache::get('fake.dbs', self::DATABASES);
@@ -289,9 +300,13 @@ class FakeHelper
             'env-restore' => $this->envWrite(['path' => $input['path'] ?? '', 'content' => Cache::get('fake.env.prev.' . ($input['path'] ?? ''), '')], $input['version'] ?? null),
             'db-list' => ['ok' => true, 'databases' => Cache::get('fake.dbs', self::DATABASES)],
             'db-create' => $this->dbCreate($input ?? []),
+            'db-dump' => $this->dbDump($args[0] ?? ''),
             'site-log' => ['ok' => true, 'lines' => ['(local development: no logs)']],
             'cert-list' => ['ok' => true, 'certificates' => $certs],
             'cert-issue' => $this->issue($certs, $input ?? []),
+            'cert-show' => $this->certShow($certs, $args[0] ?? ''),
+            'cert-csr' => $this->certCsr($certs, $input ?? []),
+            'cert-install' => $this->certInstall($certs, $input ?? []),
             'cert-renew' => ['ok' => true, 'output' => 'Cert not yet due for renewal'],
             'dkim-show' => Cache::has('fake.dkim.' . ($args[0] ?? ''))
                 ? ['ok' => true, 'exists' => true, 'selector' => 'default', 'host' => 'default._domainkey.' . $args[0], 'value' => 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAfake']
@@ -319,6 +334,62 @@ class FakeHelper
                 : "\$ systemctl reload " . ($args[0] ?? '') . "\n(no output)\n\n\$ systemctl status " . ($args[0] ?? '') . "\n● " . ($args[0] ?? '') . ".service\n     Active: active (running) since Mon 2026-11-30 08:12:44 UTC; 3 weeks 2 days ago"],
             default => ['ok' => false, 'error' => "unknown command {$command}"],
         };
+    }
+
+    private function certShow(array $certs, string $name): array
+    {
+        $c = collect($certs)->firstWhere('name', $name);
+        if (! $c) {
+            return ['ok' => false, 'error' => "certificate '{$name}' does not exist"];
+        }
+        $source = $c['source'] ?? 'letsencrypt';
+        $dir = $c['dir'] ?? dirname($c['cert_path']);
+        $files = ['fullchain' => 'fullchain.pem', 'cert' => 'cert.pem'] + ($source === 'letsencrypt' ? ['chain' => 'chain.pem'] : []) + ['privkey' => 'privkey.pem'];
+        $end = now()->addDays($c['days_left']);
+
+        return ['ok' => true, 'name' => $name, 'dir' => $dir, 'source' => $source, 'meta' => $c['meta'] ?? [],
+            'files' => array_map(fn ($f) => ['path' => "{$dir}/{$f}", 'real' => $source === 'letsencrypt' ? str_replace('/live/', '/archive/', "{$dir}/") . str_replace('.pem', '1.pem', $f) : null, 'bytes' => 1800], $files),
+            'info' => ['subject' => 'CN=' . $c['domains'][0], 'issuer' => $source === 'cloudflare' ? 'CN=CloudFlare Origin Certificate,OU=CloudFlare Origin CA,O=CloudFlare\\, Inc.' : 'CN=R11,O=Let\'s Encrypt,C=US',
+                'serial' => strtoupper(substr(sha1($name), 0, 32)), 'not_before' => $end->copy()->subDays(90)->format('M j H:i:s Y') . ' GMT',
+                'not_after' => $end->format('M j H:i:s Y') . ' GMT', 'fingerprint' => implode(':', str_split(strtoupper(hash('sha256', $name)), 2)),
+                'domains' => $c['domains'], 'key' => $source === 'letsencrypt' ? 'ECDSA 256 bit' : 'RSA 2048 bit'],
+            'days_left' => $c['days_left'], 'pem' => "-----BEGIN CERTIFICATE-----\nMIIFakeCertificateForLocalDevelopment\n-----END CERTIFICATE-----\n",
+            'used_by' => [], 'renewal' => $source === 'letsencrypt' ? "/etc/letsencrypt/renewal/{$name}.conf" : null];
+    }
+
+    private function certCsr(array $certs, array $input): array
+    {
+        $name = (string) ($input['name'] ?? '');
+        if (collect($certs)->contains(fn ($c) => $c['name'] === $name && ($c['source'] ?? 'letsencrypt') === 'letsencrypt')) {
+            return ['ok' => false, 'error' => "'{$name}' is a Let's Encrypt certificate name already; pick another name"];
+        }
+        Cache::forever("fake.csr.{$name}", $input['hostnames']);
+
+        return ['ok' => true, 'name' => $name, 'hostnames' => $input['hostnames'], 'csr' => "-----BEGIN CERTIFICATE REQUEST-----\nMIIFake\n-----END CERTIFICATE REQUEST-----\n"];
+    }
+
+    private function certInstall(array $certs, array $input): array
+    {
+        $name = (string) ($input['name'] ?? '');
+        if (! str_contains((string) ($input['certificate'] ?? ''), 'BEGIN CERTIFICATE')) {
+            return ['ok' => false, 'error' => 'the certificate must be PEM text (-----BEGIN CERTIFICATE----- …)'];
+        }
+        $parsed = @openssl_x509_parse((string) $input['certificate']) ?: null;
+        $domains = $parsed ? array_values(array_map(fn ($n) => substr(trim($n), 4), array_filter(explode(',', $parsed['extensions']['subjectAltName'] ?? ''), fn ($n) => str_starts_with(trim($n), 'DNS:'))))
+            : Cache::pull("fake.csr.{$name}", ['example.com']);
+        if ($parsed && ! $domains) {
+            $domains = [strtolower($parsed['subject']['CN'] ?? $name)];
+        }
+        $days = $parsed ? (int) floor(($parsed['validTo_time_t'] - time()) / 86400) : (int) ($input['requested_validity'] ?? 5475);
+        $dir = "/etc/ssl/ariya-panel/{$name}";
+        $certs = array_values(array_filter($certs, fn ($c) => $c['name'] !== $name));
+        $certs[] = ['name' => $name, 'domains' => $domains, 'source' => ($input['source'] ?? '') === 'cloudflare' ? 'cloudflare' : 'uploaded',
+            'expires_at' => now()->addDays($days)->format('Y-m-d H:i:sP'), 'valid' => $days > 0, 'days_left' => $days,
+            'dir' => $dir, 'cert_path' => "{$dir}/fullchain.pem", 'key_path' => "{$dir}/privkey.pem",
+            'meta' => array_filter(['cloudflare_id' => $input['cloudflare_id'] ?? null, 'requested_validity' => $input['requested_validity'] ?? null])];
+        Cache::forever('fake.certs', $certs);
+
+        return ['ok' => true, 'name' => $name, 'dir' => $dir, 'domains' => $domains];
     }
 
     private function issue(array $certs, array $input): array

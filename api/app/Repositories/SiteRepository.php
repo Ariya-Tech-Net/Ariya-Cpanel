@@ -209,7 +209,7 @@ class SiteRepository
 
         // A new alias is not on the certificate yet: serve plain HTTP for the site
         // rather than let nginx present a cert that does not cover the name.
-        if ($site->ssl && array_diff($site->hostnames(), $this->certificates->domainsOf($site->cert_name ?: $site->domain))) {
+        if ($site->ssl && ! CertificateRepository::covers($this->certificates->domainsOf($site->cert_name ?: $site->domain), $site->hostnames())) {
             $site->ssl = false;
         }
 
