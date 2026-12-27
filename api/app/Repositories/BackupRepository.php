@@ -9,7 +9,7 @@ use AriyaTech\DynamicUI\enums\FormMethods;
 use AriyaTech\DynamicUI\enums\LucideIcons;
 use AriyaTech\DynamicUI\enums\TailwindClasses;
 use AriyaTech\DynamicUI\Models\Form\DynamicForm;
-use AriyaTech\DynamicUI\Models\Form\DynamicInput;
+use AriyaTech\DynamicUI\Models\Form\Inputs\DynamicInput;
 use AriyaTech\DynamicUI\Models\Show\DynamicShow;
 use AriyaTech\DynamicUI\Models\Show\Sections\KeyValueSection;
 use AriyaTech\DynamicUI\Models\Show\Sections\TableSection;
