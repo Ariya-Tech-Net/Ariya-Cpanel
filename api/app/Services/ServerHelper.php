@@ -27,7 +27,7 @@ class ServerHelper
      * @throws HelperException
      */
     /** Read-only commands: not worth a line in an action's log. */
-    private const QUIET = ['status', 'cert-list', 'site-log', 'site-disk', 'mail-usage', 'mail-queue', 'dkim-show'];
+    private const QUIET = ['status', 'cert-list', 'site-log', 'site-disk', 'mail-usage', 'mail-queue', 'dkim-show', 'proc-top', 'proc-show', 'proc-usage'];
 
     public function call(string $command, array $args = [], ?array $input = null, int $timeout = 120): array
     {

@@ -108,6 +108,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('services/{service}/restart', [ServerController::class, 'restart'])->name('services.restart');
         Route::post('pm2/{id}/{action}', [ServerController::class, 'pm2'])->whereNumber('id')->whereIn('action', \App\Services\Pm2::ACTIONS)->name('pm2.action');
         Route::get('activity', [ServerController::class, 'activity'])->name('activity.index');
+        // Processes (htop-like): signal / priority forms open in a modal (…/form)
+        Route::prefix('processes/{pid}/{start}')->whereNumber(['pid', 'start'])->group(function () {
+            Route::get('signal/form', [\App\Http\Controllers\Admin\ProcessController::class, 'signalForm'])->name('processes.signal-form');
+            Route::post('signal', [\App\Http\Controllers\Admin\ProcessController::class, 'signal'])->name('processes.signal');
+            Route::get('nice/form', [\App\Http\Controllers\Admin\ProcessController::class, 'niceForm'])->name('processes.nice-form');
+            Route::post('nice', [\App\Http\Controllers\Admin\ProcessController::class, 'nice'])->name('processes.nice');
+        });
+        Route::post('processes/strace', [\App\Http\Controllers\Admin\ProcessController::class, 'installStrace'])->name('processes.install-strace');
+        Route::delete('processes/queries/{id}', [\App\Http\Controllers\Admin\ProcessController::class, 'killQuery'])->whereNumber('id')->name('processes.kill-query');
         Route::get('admins', [AdminController::class, 'index'])->name('admins.index');
         Route::post('admins', [AdminController::class, 'store'])->name('admins.store');
         Route::put('admins/{admin}', [AdminController::class, 'update'])->name('admins.update');

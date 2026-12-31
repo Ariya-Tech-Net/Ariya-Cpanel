@@ -20,6 +20,7 @@
     ["SSL ve DNS", "Tek tıkla Let's Encrypt sertifikaları. Cloudflare bölgeleri, kayıtları ve önbellek temizleme; yeni siteler A kaydını kendiliğinden alır."],
     ["Push ile dağıtım", "Proje başına bir GitHub veya GitLab webhook'u dallarınızda dağıtım betiğini çalıştırır; sonra tek tıkla UAT'den üretime terfi ettirin."],
     ["Sunucu grafikleri ve uyarılar", "24 saat veya 7 günlük CPU, bellek, disk, yük ve trafik. Bir sınır aşılınca Telegram sizi uyarır."],
+    ["İşlemler", "Uygulamaya göre gruplanan, htop benzeri canlı görünüm: CPU'nun neden meşgul olduğunu açıklar, en yoğun uygulamaları hatırlar, bir işlemi inceler, izler veya durdurur."],
     ["Uygulama hataları", "Her Laravel uygulamasının logu izlenir. Yeni hatalar bir dakika içinde Telegram'a ulaşır; bozuk bir uygulama sohbeti doldurmasın diye gruplanır."],
     ["PHP sürümleri", "Laravel'in ihtiyaç duyduğu tüm eklentilerle PHP 7.4–8.5 kurun ve her site için sürümü seçin."],
     ["Geri yüklenen yedekler", "Her gece veritabanları, .env dosyaları ve yüklemeler, R2 veya S3'e kopyalanır. Haftalık geri yükleme testleri çalıştıklarını kanıtlar."],

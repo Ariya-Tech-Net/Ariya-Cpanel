@@ -32,6 +32,7 @@ class PanelSidebar
                     SidebarItem::make('/logs', 'Logs', LucideIcons::ScrollText),
                     SidebarItem::make('/disk', 'Disk usage', LucideIcons::HardDrive),
                     SidebarItem::make('/php', 'PHP versions', LucideIcons::Code),
+                    SidebarItem::make('/processes', 'Processes', LucideIcons::Activity),
                     SidebarItem::make('/metrics', 'Server graphs', LucideIcons::ChartLine),
                     SidebarItem::make('/app-errors', 'App errors', LucideIcons::Bug),
                 ),

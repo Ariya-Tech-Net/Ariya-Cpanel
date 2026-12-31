@@ -135,9 +135,12 @@ class Alerts
             $was = Cache::get("tg.high.{$col}", false);
             Cache::forever("tg.high.{$col}", $high);
             if ($high && ! $was) {
+                $busiest = $col === 'cpu' ? array_filter($metrics->busiest($minutes), fn ($b) => $b['share'] >= 1) : [];
                 $out[] = ['🔥 <b>' . $label . ' at ' . round($avg) . '%</b> on average for ' . $minutes . ' minutes (limit ' . $health->limit($key) . '%).'
-                    . ($col === 'mem' ? ' If it reaches 100%, Linux starts killing processes.' : ' Sites may be slow.'),
-                    [[['text' => '📈 Server graphs', 'url' => config('panel.ui_url') . '/metrics'], ['text' => '🟢 Node apps', 'callback_data' => 'apps']]]];
+                    . ($col === 'mem' ? ' If it reaches 100%, Linux starts killing processes.' : ' Sites may be slow.')
+                    . ($busiest ? "\nBusiest: " . implode(', ', array_map(fn ($b) => Telegram::e(\App\Repositories\ProcessRepository::label($b['kind'], $b['name'])) . ' ' . round($b['share']) . '%', $busiest)) : ''),
+                    [[['text' => '🔍 Processes', 'url' => config('panel.ui_url') . '/processes'], ['text' => '📈 Server graphs', 'url' => config('panel.ui_url') . '/metrics']],
+                        [['text' => '🟢 Node apps', 'callback_data' => 'apps']]]];
             } elseif (! $high && $was) {
                 $out[] = ['🟢 ' . $label . ' is back to normal (' . round($avg) . '%).', null];
             }

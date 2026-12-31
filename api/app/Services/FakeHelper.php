@@ -59,6 +59,164 @@ class FakeHelper
         return ['ok' => true, 'root' => '/var/backups/ariya-panel', 'files' => $files, 'free' => 61_203_283_968];
     }
 
+    /** Demo processes: a busy shop on PHP-FPM, MariaDB, a Node app, nginx, a nightly backup. */
+    private function procList(): array
+    {
+        $boot = now()->subDays(41)->timestamp;
+        $p = fn (int $pid, int $ppid, string $user, string $comm, string $cmd, float $cpu, int $mb, string $kind, string $group, ?string $unit, int $time, int $ago, int $threads = 1, string $state = 'S', int $nice = 0) => [
+            'pid' => $pid, 'ppid' => $ppid, 'user' => $user, 'state' => $state, 'cpu' => $cpu, 'rss' => $mb << 20, 'mem' => round($mb / 327.68, 1),
+            'threads' => $threads, 'nice' => $nice, 'start' => ($boot ? 3_000_000 + $pid : 0), 'started_at' => now()->subSeconds($ago)->timestamp,
+            'time' => $time, 'comm' => $comm, 'cmd' => $cmd, 'kind' => $kind, 'group' => $group, 'unit' => $unit];
+        $list = [
+            $p(2311, 1102, 'www-data', 'php-fpm8.2', 'php-fpm: pool www', 71.3, 96, 'php', 'demo-shop', 'php8.2-fpm.service', 5_412, 3_600, 1, 'R'),
+            $p(2312, 1102, 'www-data', 'php-fpm8.2', 'php-fpm: pool www', 48.9, 91, 'php', 'demo-shop', 'php8.2-fpm.service', 4_980, 3_550, 1, 'R'),
+            $p(1840, 1, 'mysql', 'mariadbd', '/usr/sbin/mariadbd', 33.6, 640, 'service', 'mariadb', 'mariadb.service', 98_220, 41 * 86400, 38),
+            $p(2318, 1102, 'www-data', 'php-fpm8.2', 'php-fpm: pool www', 21.0, 88, 'php', 'demo-blog', 'php8.2-fpm.service', 2_102, 3_400),
+            $p(3120, 2990, 'deploy', 'node', 'node /var/www/sites/demo-shop/nuxt/.output/server/index.mjs', 12.4, 236, 'pm2', 'demo-shop:3001', 'pm2-deploy.service', 30_514, 6 * 86400, 11),
+            $p(5120, 5101, 'root', 'gzip', 'gzip -6', 9.0, 3, 'service', 'cron', 'cron.service', 41, 45, 1, 'R', 10),
+            $p(1201, 1, 'root', 'nginx', 'nginx: master process /usr/sbin/nginx -g daemon on; master_process on;', 0.0, 9, 'service', 'nginx', 'nginx.service', 12, 41 * 86400),
+            $p(1205, 1201, 'www-data', 'nginx', 'nginx: worker process', 3.2, 21, 'service', 'nginx', 'nginx.service', 3_840, 41 * 86400),
+            $p(1102, 1, 'root', 'php-fpm8.2', 'php-fpm: master process (/etc/php/8.2/fpm/php-fpm.conf)', 0.0, 34, 'service', 'php8.2-fpm', 'php8.2-fpm.service', 802, 41 * 86400),
+            $p(1450, 1, 'redis', 'redis-server', '/usr/bin/redis-server 127.0.0.1:6379', 0.6, 18, 'service', 'redis-server', 'redis-server.service', 4_310, 41 * 86400, 5),
+            $p(2990, 1, 'deploy', 'PM2 v5.4.2: God', 'PM2 v5.4.2: God Daemon (/home/deploy/.pm2)', 0.2, 62, 'service', 'pm2-deploy', 'pm2-deploy.service', 1_204, 41 * 86400, 11),
+            $p(980, 1, 'root', 'sshd', 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups', 0.0, 8, 'service', 'ssh', 'ssh.service', 31, 41 * 86400),
+            $p(1, 0, 'root', 'systemd', '/sbin/init', 0.0, 12, 'service', 'init', null, 640, 41 * 86400),
+            $p(45, 2, 'root', 'kswapd0', '[kswapd0]', 0.0, 0, 'kernel', 'Kernel', null, 88, 41 * 86400),
+        ];
+        foreach (Cache::get('fake.proc.gone', []) as $pid) {
+            $list = array_values(array_filter($list, fn ($x) => $x['pid'] !== $pid));
+        }
+
+        return $list;
+    }
+
+    private function procFind(string $pid, ?string $start = null): ?array
+    {
+        foreach ($this->procList() as $p) {
+            if ((string) $p['pid'] === $pid && ($start === null || (string) $p['start'] === $start)) {
+                return $p;
+            }
+        }
+
+        return null;
+    }
+
+    private function procTop(): array
+    {
+        $procs = $this->procList();
+        $groups = [];
+        foreach ($procs as $p) {
+            $g = &$groups[$p['kind'] . ':' . $p['group']];
+            $g ??= ['kind' => $p['kind'], 'name' => $p['group'], 'cpu' => 0.0, 'rss' => 0, 'count' => 0];
+            $g['cpu'] += $p['cpu'];
+            $g['rss'] += $p['rss'];
+            $g['count']++;
+            unset($g);
+        }
+        $groups = array_values($groups);
+        foreach ($groups as &$g) {
+            $g['cpu'] = round($g['cpu'], 1);
+            $g['share'] = round($g['cpu'] / 8, 1);
+        }
+        unset($g);
+        usort($groups, fn ($a, $b) => $b['cpu'] <=> $a['cpu']);
+        usort($procs, fn ($a, $b) => [$b['cpu'], $b['rss']] <=> [$a['cpu'], $a['rss']]);
+        $gb = 1024 ** 3;
+
+        return ['ok' => true, 'interval' => 1.0, 'cores' => 8,
+            'cpu' => ['busy' => 27.6, 'user' => 23.9, 'system' => 3.1, 'iowait' => 0.4, 'steal' => 0.2, 'nice' => 1.1],
+            'per_core' => [44.0, 51.5, 31.0, 18.2, 27.9, 12.0, 22.4, 13.8], 'load' => [2.41, 2.13, 1.97], 'uptime' => 41 * 86400 + 5 * 3600,
+            'memory' => ['total' => 32 * $gb, 'available' => (int) (20.4 * $gb), 'used' => (int) (11.6 * $gb), 'cached' => 9 * $gb, 'swap_total' => 2 * $gb, 'swap_used' => 0],
+            'pressure' => ['cpu' => 4.2, 'io' => 0.3, 'memory' => 0.0],
+            'tasks' => ['total' => 231, 'running' => 4, 'sleeping' => 227, 'disk_wait' => 0, 'zombie' => 0, 'stopped' => 0],
+            'groups' => $groups, 'processes' => $procs];
+    }
+
+    private function procShow(string $pid): array
+    {
+        $p = $this->procFind($pid);
+        if (! $p) {
+            return ['ok' => false, 'error' => "process {$pid} has ended"];
+        }
+        $db = $p['comm'] === 'mariadbd';
+        $nice = Cache::get("fake.proc.nice.{$pid}");
+        if ($nice !== null) {
+            $p['nice'] = $nice;
+        }
+
+        return ['ok' => true, 'process' => $p, 'exe' => $db ? '/usr/sbin/mariadbd' : ($p['comm'] === 'node' ? '/usr/bin/node' : '/usr/sbin/' . $p['comm']),
+            'cwd' => $p['kind'] === 'pm2' ? '/var/www/sites/demo-shop/nuxt' : '/', 'cmdline' => $p['cmd'],
+            'status' => ['State' => $p['state'], 'VmRSS' => ($p['rss'] >> 10) . ' kB', 'VmSwap' => '0 kB', 'VmPeak' => null, 'VmSize' => null,
+                'voluntary_ctxt_switches' => '18211', 'nonvoluntary_ctxt_switches' => '904'],
+            'user_time' => (int) ($p['time'] * 0.9), 'system_time' => (int) ($p['time'] * 0.1), 'wchan' => $p['state'] === 'S' ? 'ep_poll' : null,
+            'io' => ['read_total' => 52_428_800, 'write_total' => 9_437_184, 'read_rate' => $db ? 1_048_576 : 0, 'write_rate' => $db ? 262_144 : 4_096],
+            'fds' => ['total' => 23, 'files' => $p['kind'] === 'php' ? ["/var/www/sites/{$p['group']}/api/storage/logs/laravel.log", "/var/www/sites/{$p['group']}/api/storage/framework/sessions/Qm3x9"] : ['/var/log/nginx/access.log'],
+                'sockets' => 6, 'pipes' => 2, 'other' => 13],
+            'threads' => [['tid' => $p['pid'], 'name' => $p['comm'], 'state' => $p['state'], 'cpu' => $p['cpu'], 'time' => $p['time']]],
+            'thread_count' => $p['threads'],
+            'parents' => $p['ppid'] > 1 ? [['pid' => $p['ppid'], 'comm' => 'php-fpm8.2', 'user' => 'root', 'cmd' => 'php-fpm: master process (/etc/php/8.2/fpm/php-fpm.conf)'],
+                ['pid' => 1, 'comm' => 'systemd', 'user' => 'root', 'cmd' => '/sbin/init']] : [['pid' => 1, 'comm' => 'systemd', 'user' => 'root', 'cmd' => '/sbin/init']],
+            'children' => $p['pid'] === 1102 ? array_map(fn ($c) => ['pid' => $c['pid'], 'comm' => $c['comm'], 'state' => $c['state'], 'rss' => $c['rss'], 'start' => $c['start'],
+                'time' => $c['time'], 'cmd' => $c['cmd']], array_values(array_filter($this->procList(), fn ($c) => $c['ppid'] === 1102))) : [],
+            'child_count' => $p['pid'] === 1102 ? 3 : 0,
+            'connections' => [['proto' => 'tcp', 'state' => 'ESTAB', 'local' => '127.0.0.1:41822', 'peer' => '127.0.0.1:3306']],
+            'queries' => $db ? [
+                ['id' => 48211, 'user' => 'demo_shop', 'host' => 'localhost', 'db' => 'demo_shop', 'command' => 'Query', 'seconds' => 14, 'state' => 'Sending data',
+                    'query' => "SELECT * FROM orders WHERE status = 'paid' AND notes LIKE '%gift%' ORDER BY created_at DESC"],
+                ['id' => 48230, 'user' => 'demo_blog', 'host' => 'localhost', 'db' => 'demo_blog', 'command' => 'Query', 'seconds' => 0, 'state' => 'Statistics',
+                    'query' => 'SELECT id, title FROM posts WHERE published = 1 LIMIT 10'],
+            ] : null,
+            'queries_error' => null,
+            'protected' => $p['pid'] === 1 ? 'a kernel or init process' : ($p['comm'] === 'sshd' ? 'the SSH server itself (your way in); restart the ssh service instead' : null),
+            'strace' => true];
+    }
+
+    private function procTrace(array $args): array
+    {
+        if (($args[0] ?? '') === 'install') {
+            return ['ok' => true, 'installed' => true];
+        }
+        $p = $this->procFind($args[0] ?? '', $args[1] ?? null);
+        if (! $p) {
+            return ['ok' => false, 'error' => 'process ' . ($args[0] ?? '') . ' has ended (its PID now belongs to another process)'];
+        }
+        $dir = "/var/www/sites/{$p['group']}/api";
+
+        return ['ok' => true, 'installed' => true, 'seconds' => 5.0, 'pids' => [$p['pid']], 'calls' => 4_812,
+            'summary' => [
+                ['name' => 'poll', 'calls' => 212, 'errors' => 0, 'seconds' => 2.418],
+                ['name' => 'read', 'calls' => 1_904, 'errors' => 0, 'seconds' => 0.912],
+                ['name' => 'newfstatat', 'calls' => 1_288, 'errors' => 414, 'seconds' => 0.041],
+                ['name' => 'openat', 'calls' => 611, 'errors' => 37, 'seconds' => 0.028],
+                ['name' => 'write', 'calls' => 640, 'errors' => 0, 'seconds' => 0.019],
+                ['name' => 'futex', 'calls' => 157, 'errors' => 0, 'seconds' => 0.004],
+            ],
+            'files' => [['path' => "{$dir}/storage/framework/sessions/Qm3x9", 'count' => 96], ['path' => "{$dir}/vendor/autoload.php", 'count' => 48],
+                ['path' => "{$dir}/storage/logs/laravel.log", 'count' => 31]],
+            'lines' => ["{$p['pid']} 10:41:07.120311 openat(AT_FDCWD, \"{$dir}/storage/framework/sessions/Qm3x9\", O_RDWR|O_CREAT, 0644) = 9 <0.000041>",
+                "{$p['pid']} 10:41:07.120402 flock(9, LOCK_EX) = 0 <0.000006>",
+                "{$p['pid']} 10:41:07.121907 sendto(7, \"\\3SELECT * FROM `products` WHERE\"..., 120, MSG_DONTWAIT, NULL, 0) = 120 <0.000018>",
+                "{$p['pid']} 10:41:07.122011 poll([{fd=7, events=POLLIN|POLLERR|POLLHUP}], 1, 86400000) = 1 ([{fd=7, revents=POLLIN}]) <0.481220>"],
+            'truncated' => false];
+    }
+
+    private function procSignal(array $args): array
+    {
+        $p = $this->procFind($args[0] ?? '', $args[1] ?? null);
+        if (! $p) {
+            return ['ok' => false, 'error' => 'process ' . ($args[0] ?? '') . ' has ended (its PID now belongs to another process)'];
+        }
+        if ($p['pid'] === 1 || $p['comm'] === 'sshd') {
+            return ['ok' => false, 'error' => "process {$p['pid']} ({$p['comm']}) is not signalled from the panel: " . ($p['pid'] === 1 ? 'a kernel or init process' : 'the SSH server itself (your way in); restart the ssh service instead')];
+        }
+        $gone = in_array($args[2] ?? '', ['TERM', 'KILL'], true);
+        if ($gone) {
+            Cache::forever('fake.proc.gone', [...Cache::get('fake.proc.gone', []), $p['pid']]);
+        }
+
+        return ['ok' => true, 'pid' => $p['pid'], 'comm' => $p['comm'], 'signal' => $args[2] ?? '', 'running' => ! $gone, 'state' => $gone ? null : 'T'];
+    }
+
     private function dbDump(string $name): array
     {
         if (! collect(Cache::get('fake.dbs', self::DATABASES))->contains('name', $name)) {
@@ -301,6 +459,18 @@ class FakeHelper
             'db-list' => ['ok' => true, 'databases' => Cache::get('fake.dbs', self::DATABASES)],
             'db-create' => $this->dbCreate($input ?? []),
             'db-dump' => $this->dbDump($args[0] ?? ''),
+            'proc-top' => $this->procTop(),
+            'proc-usage' => ['ok' => true, 'seconds' => 60, 'cores' => 8, 'cpu' => 34.0, 'groups' => [
+                ['kind' => 'php', 'name' => 'demo-shop', 'cpu' => 151.2, 'share' => 18.9, 'rss' => 412 << 20, 'count' => 9],
+                ['kind' => 'service', 'name' => 'mariadb', 'cpu' => 68.0, 'share' => 8.5, 'rss' => 640 << 20, 'count' => 1],
+                ['kind' => 'pm2', 'name' => 'demo-shop:3001', 'cpu' => 24.8, 'share' => 3.1, 'rss' => 236 << 20, 'count' => 1],
+            ]],
+            'proc-show' => $this->procShow($args[0] ?? ''),
+            'proc-trace' => $this->procTrace($args),
+            'proc-signal' => $this->procSignal($args),
+            'proc-nice' => ($p = $this->procFind($args[0] ?? '', $args[1] ?? null)) && (Cache::forever('fake.proc.nice.' . $p['pid'], (int) ($args[2] ?? 0)) || true) ? ['ok' => true, 'pid' => $p['pid'], 'comm' => $p['comm'], 'nice' => (int) ($args[2] ?? 0), 'threads' => $p['threads']]
+                : ['ok' => false, 'error' => 'process ' . ($args[0] ?? '') . ' has ended (its PID now belongs to another process)'],
+            'proc-sql-kill' => ['ok' => true, 'id' => (int) ($args[0] ?? 0)],
             'site-log' => ['ok' => true, 'lines' => ['(local development: no logs)']],
             'cert-list' => ['ok' => true, 'certificates' => $certs],
             'cert-issue' => $this->issue($certs, $input ?? []),

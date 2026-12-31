@@ -517,9 +517,30 @@
         "When CPU or memory stays above its limit you get one message, and another when it is back to normal."
       ],
       "tips": [
-        "Load average above your number of CPU cores means work is waiting: look at Services & pm2 for a busy app.",
+        "Load average above your number of CPU cores means work is waiting: Tools → Processes shows which app is busy.",
         "Short spikes such as a build or the nightly backup are ignored as long as they are shorter than the minutes you set.",
         "Samples are kept 8 days."
+      ]
+    },
+    {
+      "id": "processes",
+      "title": "Processes: why is the CPU busy?",
+      "intro": "Tools → Processes is an htop-like view of everything running on the server. It refreshes every 5 seconds, explains in plain words why the CPU or memory is busy, and remembers which apps used the CPU each minute, so a server that is \"always at 80%\" shows who is responsible.",
+      "steps": [
+        "Open Tools → Processes. Right now shows the CPU, how its time is split (apps, system, waiting for disk, stolen by the host), the load, memory and swap.",
+        "Read Why is it busy?: each finding says what is happening and what to do, for example a site's PHP taking most of the CPU, slow database queries, a process stuck in a loop, or a hosting machine that is overloaded (steal).",
+        "By app, right now adds up the processes of each site, Node app (pm2) or service. Click the filter icon to list only that app's processes.",
+        "Busiest apps shows the average and peak CPU of each app over the last 24 hours (or the last hour / 7 days). Use it when the CPU is high but quiet at the moment you look.",
+        "In Processes, the CPU column works like htop: 100% is one full core. Click a column title to sort, Show all to see every process.",
+        "Click the eye icon to inspect a process: its full command, folder, threads, open files, network connections, the processes it started and the one that started it. For MariaDB it also lists the queries running now, with a button to stop a query.",
+        "Click Trace (5 s) to see what the process does: which system calls take its time, and which files it opens (for a PHP worker this shows the site it serves). If strace is missing, the page offers to install it.",
+        "Stop, kill or pause… sends a signal: Stop (TERM) first, Kill only if it does not end; Pause and Resume freeze and continue it. Priority… lowers a heavy job (a backup, an import) so the sites come first."
+      ],
+      "tips": [
+        "Pause live updates (top right) keeps the list still while you read it.",
+        "The system's own processes (systemd, the SSH server, the kernel, the panel itself) cannot be stopped from here.",
+        "A process run by a service (nginx, PHP-FPM, MariaDB) is better restarted from Services & pm2.",
+        "When the CPU alert fires, the Telegram message names the busiest apps and has a Processes button."
       ]
     },
     {
@@ -865,6 +886,10 @@
     {
       "q": "Telegram says CPU or memory is high. What do I do?",
       "a": "Open Tools → Server graphs to see since when, then Services & pm2 to find the busy app (high CPU or memory column). Restarting it usually helps; if it keeps happening, the app needs a fix or the server more memory."
+    },
+    {
+      "q": "The CPU is always high (for example 80%). How do I find out why?",
+      "a": "Open Tools → Processes. Why is it busy? names the cause, By app shows which site or service uses the CPU now, and Busiest apps shows who used it over the last 24 hours. Inspect the busiest process and Trace it to see what it is doing. If the finding says the CPU is stolen by the host, the hosting provider's machine is overloaded and only the provider (or a bigger plan) can fix it."
     }
   ]
 }

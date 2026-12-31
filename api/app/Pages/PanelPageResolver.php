@@ -93,6 +93,11 @@ class PanelPageResolver implements PageResolver
                 ? $this->page(DynamicPage::show(app(ServerRepository::class)->deployScriptPage($id))) : null,
             'services/pm2/{id}/logs' => fn ($id) => ctype_digit($id) && ($p = app(ServerRepository::class)->pm2LogsPage((int) $id))
                 ? $this->page(DynamicPage::show($p)) : null,
+            'processes' => fn (Request $r) => $this->page(DynamicPage::show(app(\App\Repositories\ProcessRepository::class)->page($r))),
+            'processes/{pid}/trace' => fn ($pid, Request $r) => ctype_digit($pid)
+                ? $this->page(DynamicPage::show(app(\App\Repositories\ProcessRepository::class)->trace((int) $pid, (string) $r->query('start')))) : null,
+            'processes/{pid}' => fn ($pid) => ctype_digit($pid) && ($p = app(\App\Repositories\ProcessRepository::class)->show((int) $pid))
+                ? $this->page(DynamicPage::show($p)) : null,
             'activity' => fn () => $this->table(new ActivityTable, 'Activity log', LucideIcons::History, 'Every change made through the panel. Open an entry for its full log.'),
             'activity/{id}' => fn ($id) => ctype_digit($id) && ($l = \App\Models\ActivityLog::with('admin')->find($id))
                 ? $this->page(DynamicPage::show(app(ServerRepository::class)->activityPage($l))) : null,

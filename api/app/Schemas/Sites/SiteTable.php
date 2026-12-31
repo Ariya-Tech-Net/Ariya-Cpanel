@@ -25,7 +25,7 @@ class SiteTable extends ResourceTable
 
         return [
             TableColumn::text('domain', 'Domain')->hasAction()->cardTitle(),
-            TableColumn::select('project_id', $projects, 'Project'),
+            TableColumn::select('project_id', $projects, 'Project')->displayKey('project'),
             TableColumn::select('type', $types, 'Type')->badgeColors([
                 'static' => BadgeColor::Blue, 'php' => BadgeColor::Violet, 'proxy' => BadgeColor::Amber, 'custom' => BadgeColor::Gray,
             ]),
@@ -78,6 +78,7 @@ class SiteTable extends ResourceTable
             'id' => $site->id,
             'domain' => [ColumnAction::linkAction(link: "/sites/{$site->id}/show", label: $site->domain, iconName: null)],
             'project_id' => $site->project_id ? (string) $site->project_id : null,
+            'project' => $site->project?->name,
             'type' => $site->type,
             'target' => $site->target(),
             'ssl_label' => $site->ssl ? 'Secure' : 'No SSL',

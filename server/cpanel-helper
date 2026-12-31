@@ -73,7 +73,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 18
+HELPER_VERSION = 19
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -2999,6 +2999,620 @@ def cmd_backup_verify(args):
     raise Refused("not a backup archive")
 
 
+# --------------------------------------------------------------------------
+# Processes: an htop-like view, one process in detail, strace, signals, nice.
+# Everything is read from /proc; nothing here takes a path or a command line
+# from the caller, only PIDs (digits) checked against the process start time.
+# --------------------------------------------------------------------------
+CLK_TCK = os.sysconf("SC_CLK_TCK")
+PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
+PROC_STATE_FILE = "/run/ariya-panel-proc.json"
+PROC_SIGNALS = {"TERM": 15, "KILL": 9, "HUP": 1, "STOP": 19, "CONT": 18}
+# Never signalled from the panel: stopping one of these takes the server (or your way in) down.
+PROC_PROTECTED = {"systemd", "init", "systemd-journal", "systemd-logind", "systemd-udevd", "systemd-network",
+                  "systemd-resolve", "systemd-timesyn", "dbus-daemon", "dbus-broker", "agetty", "sudo", "polkitd"}
+SQL_ID_RE = re.compile(r"^\d{1,12}$")
+
+
+def proc_stat(pid, path=None):
+    """The fields of /proc/<pid>/stat the views use, or None when the process is gone."""
+    try:
+        with open(f"/proc/{path or pid}/stat") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    left, right = raw.find("("), raw.rfind(")")
+    f = raw[right + 2:].split()
+    if len(f) < 22:
+        return None
+    return {"pid": int(pid), "comm": raw[left + 1:right], "state": f[0], "ppid": int(f[1]),
+            "ticks": int(f[11]) + int(f[12]), "utime": int(f[11]), "stime": int(f[12]),
+            "nice": int(f[16]), "threads": int(f[17]), "start": int(f[19]), "rss": int(f[21]) * PAGE_SIZE}
+
+
+def proc_snapshot():
+    procs = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            s = proc_stat(name)
+            if s:
+                procs[s["pid"]] = s
+    return procs
+
+
+def cpu_times():
+    """{'cpu': [user, nice, system, idle, iowait, irq, softirq, steal], 'cpu0': [...], ...}"""
+    cpus = {}
+    with open("/proc/stat") as fh:
+        for line in fh:
+            if line.startswith("cpu"):
+                p = line.split()
+                vals = [int(x) for x in p[1:9]]
+                cpus[p[0]] = vals + [0] * (8 - len(vals))
+    return cpus
+
+
+def cpu_split(a, b):
+    d = [max(0, y - x) for x, y in zip(a, b)]
+    total = sum(d) or 1
+    pct = lambda v: round(100.0 * v / total, 1)
+    return {"busy": pct(total - d[3] - d[4]), "user": pct(d[0] + d[1]), "system": pct(d[2] + d[5] + d[6]),
+            "iowait": pct(d[4]), "steal": pct(d[7]), "nice": pct(d[1])}
+
+
+def boot_time():
+    with open("/proc/stat") as fh:
+        for line in fh:
+            if line.startswith("btime "):
+                return int(line.split()[1])
+    return 0
+
+
+def meminfo():
+    m = {}
+    with open("/proc/meminfo") as fh:
+        for line in fh:
+            k, v = line.split(":", 1)
+            m[k] = int(v.split()[0]) * 1024
+    total = m.get("MemTotal", 0)
+    avail = m.get("MemAvailable", m.get("MemFree", 0))
+    return {"total": total, "available": avail, "used": total - avail, "cached": m.get("Cached", 0) + m.get("Buffers", 0),
+            "swap_total": m.get("SwapTotal", 0), "swap_used": m.get("SwapTotal", 0) - m.get("SwapFree", 0)}
+
+
+def pressure():
+    """Linux PSI: the share of the last minute some task waited for CPU / disk / memory."""
+    res = {}
+    for kind in ("cpu", "io", "memory"):
+        try:
+            with open(f"/proc/pressure/{kind}") as fh:
+                m = re.search(r"^some .*?avg60=([\d.]+)", fh.read(), re.M)
+            res[kind] = float(m.group(1)) if m else None
+        except OSError:
+            res[kind] = None
+    return res
+
+
+def proc_link(pid, what):
+    try:
+        return os.readlink(f"/proc/{pid}/{what}")
+    except OSError:
+        return None
+
+
+def proc_cmdline(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            raw = fh.read(8192)
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode(errors="replace").strip()
+
+
+_USERS = {}
+
+
+def proc_user(pid):
+    try:
+        uid = os.stat(f"/proc/{pid}").st_uid
+    except OSError:
+        return "?"
+    if uid not in _USERS:
+        try:
+            _USERS[uid] = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            _USERS[uid] = str(uid)
+    return _USERS[uid]
+
+
+def proc_unit(pid):
+    """The systemd unit a process runs in (nginx.service, cron.service, session-3.scope)."""
+    try:
+        with open(f"/proc/{pid}/cgroup") as fh:
+            data = fh.read()
+    except OSError:
+        return None
+    units = re.findall(r"([A-Za-z0-9@_.\\:-]+\.(?:service|scope))", data)
+    return units[-1] if units else None
+
+
+def proc_pm2_name(pid):
+    """A pm2 app's name: pm2 puts name= and pm_id= in its apps' environment. Only those two keys are read."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            raw = fh.read(262144)
+    except OSError:
+        return None
+    name = pm_id = None
+    for item in raw.split(b"\0"):
+        if item.startswith(b"name="):
+            name = item[5:].decode(errors="replace")[:80]
+        elif item.startswith(b"pm_id="):
+            pm_id = item[6:].decode(errors="replace")[:10]
+    return name if name and pm_id is not None else None
+
+
+def project_of(path, roots):
+    """'eimane/api.eimane.net' for /var/www/eimane/api.eimane.net/storage/... (None outside the projects)."""
+    if not path or not path.startswith("/"):
+        return None
+    for root in roots:
+        rel = os.path.relpath(path, root)
+        if rel == "." or rel.startswith(".."):
+            continue
+        parts = rel.split("/")
+        if parts[0] in NOT_PROJECTS or parts[0].startswith("."):
+            continue
+        top = os.path.join(root, parts[0])
+        # A folder that is not a project itself (no .env / .git) groups projects: name both levels.
+        if len(parts) > 1 and not any(os.path.exists(os.path.join(top, m)) for m in (".env", ".git", "package.json", "composer.json")):
+            return parts[0] + "/" + parts[1]
+        return parts[0]
+    return None
+
+
+def fd_project(pid, roots):
+    """The project a process has files open in (how a PHP-FPM worker shows which app it is serving)."""
+    try:
+        fds = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        return None
+    for fd in fds[:300]:
+        target = proc_link(pid, f"fd/{fd}")
+        p = project_of(target, roots) if target else None
+        if p:
+            return p
+    return None
+
+
+def proc_group(p, roots, deep=False):
+    """(kind, name): what a process belongs to — a pm2 app, a project folder, a service, the kernel."""
+    pid, comm = p["pid"], p["comm"]
+    if pid == 2 or p["ppid"] == 2:
+        return "kernel", "Kernel"
+    if comm in ("node", "nodejs", "bun", "deno") or comm.startswith("PM2"):
+        name = proc_pm2_name(pid)
+        if name:
+            return "pm2", name
+    unit = proc_unit(pid)
+    if comm.startswith("php-fpm") or comm.startswith("php"):
+        proj = project_of(proc_link(pid, "cwd"), roots) or (fd_project(pid, roots) if deep else None)
+        if proj:
+            return "php", proj
+    proj = project_of(proc_link(pid, "cwd"), roots)
+    if proj:
+        return "project", proj
+    if unit and unit.endswith(".service") and not unit.startswith("user@"):
+        return "service", unit[:-8]
+    if unit and unit.startswith("session-"):
+        return "session", "Logged-in sessions (SSH)"
+    return "other", comm
+
+
+def proc_pid(value):
+    value = str(value or "")
+    if not re.fullmatch(r"\d{1,8}", value) or int(value) < 1:
+        raise Refused(f"invalid PID: {value!r}")
+    return int(value)
+
+
+def proc_checked(args, need_start=True):
+    """The process named by <pid> [<start>]: refuse when it has ended or its PID now belongs to another one."""
+    if not args:
+        raise Refused("usage: <pid> <start>")
+    pid = proc_pid(args[0])
+    st = proc_stat(pid)
+    if not st:
+        raise Refused(f"process {pid} has ended")
+    if need_start:
+        if len(args) < 2 or not re.fullmatch(r"\d{1,20}", str(args[1])):
+            raise Refused("the process start time is required")
+        if int(args[1]) != st["start"]:
+            raise Refused(f"process {pid} has ended (its PID now belongs to another process)")
+    return pid, st
+
+
+def proc_protected(pid, st):
+    """Why the panel will not signal this process, or None."""
+    if pid <= 2 or st["ppid"] == 2:
+        return "a kernel or init process"
+    if st["comm"] in PROC_PROTECTED:
+        return f"{st['comm']} keeps the system running"
+    if st["comm"] == "sshd" and st["ppid"] == 1:
+        return "the SSH server itself (your way in); restart the ssh service instead"
+    me = os.getpid()
+    seen = 0
+    while me > 1 and seen < 64:
+        if me == pid:
+            return "the panel itself (this very request runs in it)"
+        s = proc_stat(me)
+        me = s["ppid"] if s else 1
+        seen += 1
+    return None
+
+
+def proc_row(p, cpu, mem_total, btime, roots, deep):
+    kind, name = proc_group(p, roots, deep)
+    return {"pid": p["pid"], "ppid": p["ppid"], "user": proc_user(p["pid"]), "state": p["state"], "cpu": cpu,
+            "rss": p["rss"], "mem": round(100.0 * p["rss"] / mem_total, 1) if mem_total else 0, "threads": p["threads"],
+            "nice": p["nice"], "start": p["start"], "started_at": btime + p["start"] // CLK_TCK, "time": p["ticks"] // CLK_TCK,
+            "comm": p["comm"], "cmd": (proc_cmdline(p["pid"]) or f"[{p['comm']}]")[:400], "kind": kind, "group": name,
+            "unit": proc_unit(p["pid"])}
+
+
+def add_group(groups, kind, name, cpu, rss):
+    g = groups.setdefault(f"{kind}\0{name}", {"kind": kind, "name": name, "cpu": 0.0, "rss": 0, "count": 0})
+    g["cpu"] += cpu
+    g["rss"] += rss
+    g["count"] += 1
+
+
+def cmd_proc_top(args):
+    """proc-top [limit]: every process's CPU over one second (htop's %: 100 = one core), grouped by app."""
+    limit = min(500, int(args[0])) if args and str(args[0]).isdigit() else 200
+    cpu_a, a, t0 = cpu_times(), proc_snapshot(), time.monotonic()
+    time.sleep(1.0)
+    cpu_b, b, dt = cpu_times(), proc_snapshot(), time.monotonic() - t0
+    cores = len([k for k in cpu_b if k != "cpu"]) or 1
+    mem = meminfo()
+    btime = boot_time()
+    roots = project_roots()
+    states = {}
+    cpus = {}
+    for pid, p in b.items():
+        prev = a.get(pid)
+        d = p["ticks"] - prev["ticks"] if prev and prev["start"] == p["start"] else 0
+        cpus[pid] = round(100.0 * max(0, d) / CLK_TCK / dt, 1)
+        states[p["state"]] = states.get(p["state"], 0) + 1
+    order = sorted(b, key=lambda pid: (-cpus[pid], -b[pid]["rss"]))
+    rows, groups = [], {}
+    for pid in order:
+        p = b[pid]
+        busy = cpus[pid] >= 5
+        if p["ppid"] == 2 or pid == 2:
+            add_group(groups, "kernel", "Kernel", cpus[pid], 0)
+            if cpus[pid] >= 1 and len(rows) < limit:
+                rows.append(proc_row(p, cpus[pid], mem["total"], btime, roots, False))
+            continue
+        if len(rows) < limit:
+            row = proc_row(p, cpus[pid], mem["total"], btime, roots, busy)
+            rows.append(row)
+            add_group(groups, row["kind"], row["group"], cpus[pid], p["rss"])
+        else:
+            kind, name = proc_group(p, roots, False)
+            add_group(groups, kind, name, cpus[pid], p["rss"])
+    for g in groups.values():
+        g["cpu"] = round(g["cpu"], 1)
+        g["share"] = round(g["cpu"] / cores, 1)
+    with open("/proc/uptime") as fh:
+        uptime = int(float(fh.read().split()[0]))
+    out({"ok": True, "interval": round(dt, 2), "cores": cores, "cpu": cpu_split(cpu_a["cpu"], cpu_b["cpu"]),
+         "per_core": [cpu_split(cpu_a[k], cpu_b[k])["busy"] for k in sorted((k for k in cpu_b if k != "cpu"), key=lambda k: int(k[3:]))],
+         "load": [round(x, 2) for x in os.getloadavg()], "uptime": uptime, "memory": mem, "pressure": pressure(),
+         "tasks": {"total": len(b), "running": states.get("R", 0), "sleeping": states.get("S", 0) + states.get("I", 0),
+                   "disk_wait": states.get("D", 0), "zombie": states.get("Z", 0), "stopped": states.get("T", 0) + states.get("t", 0)},
+         "groups": sorted(groups.values(), key=lambda g: (-g["cpu"], -g["rss"])), "processes": rows})
+
+
+def cmd_proc_usage(_args):
+    """proc-usage: CPU per app since the previous call (the panel calls it once a minute for the history)."""
+    now = time.time()
+    cpu_now = cpu_times()["cpu"]
+    procs = proc_snapshot()
+    roots = project_roots()
+    try:
+        with open(PROC_STATE_FILE) as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        prev = {}
+    cores = len([k for k in cpu_times() if k != "cpu"]) or 1
+    seen = {}
+    groups = {}
+    elapsed = now - float(prev.get("at", 0)) if prev else 0
+    old = prev.get("procs", {}) if 20 <= elapsed <= 900 else {}
+    for pid, p in procs.items():
+        seen[str(pid)] = [p["start"], p["ticks"]]
+        before = old.get(str(pid))
+        if before and before[0] == p["start"]:
+            d = p["ticks"] - before[1]
+        elif old and p["start"] / CLK_TCK >= (float(prev["at"]) - boot_time()):
+            d = p["ticks"]  # started since the last sample
+        else:
+            d = 0
+        if d <= 0 and p["rss"] < 20 * 1048576:
+            continue
+        kind, name = proc_group(p, roots, d > 0)
+        cpu = 100.0 * max(0, d) / CLK_TCK / elapsed if old else 0.0
+        add_group(groups, kind, name, cpu, p["rss"])
+    write_atomic(PROC_STATE_FILE, json.dumps({"at": now, "cpu": cpu_now, "procs": seen}), mode=0o600)
+    rows = sorted(groups.values(), key=lambda g: -g["cpu"])
+    for g in rows:
+        g["share"] = round(g["cpu"] / cores, 1)
+        g["cpu"] = round(g["cpu"], 1)
+    out({"ok": True, "seconds": round(elapsed) if old else None, "cores": cores,
+         "cpu": cpu_split(prev["cpu"], cpu_now)["busy"] if old and prev.get("cpu") else None,
+         "groups": rows[:10] if old else []})
+
+
+def proc_status(pid):
+    res = {}
+    try:
+        with open(f"/proc/{pid}/status") as fh:
+            for line in fh:
+                k, _, v = line.partition(":")
+                res[k] = v.strip()
+    except OSError:
+        pass
+    return res
+
+
+def proc_io(pid):
+    res = {}
+    try:
+        with open(f"/proc/{pid}/io") as fh:
+            for line in fh:
+                k, _, v = line.partition(":")
+                res[k] = int(v.strip() or 0)
+    except (OSError, ValueError):
+        pass
+    return res
+
+
+def thread_ticks(pid):
+    res = {}
+    for tid in os.listdir(f"/proc/{pid}/task") if os.path.isdir(f"/proc/{pid}/task") else []:
+        s = proc_stat(tid, f"{pid}/task/{tid}")
+        if s:
+            res[int(tid)] = s
+    return res
+
+
+def proc_sockets(pid):
+    """TCP/UDP sockets of one process (ss -tunap), at most 100."""
+    if not shutil.which("ss"):
+        return []
+    code, output = run(["ss", "-tunapH"], timeout=20)
+    rows = []
+    for line in output.splitlines() if code == 0 else []:
+        if f"pid={pid}," not in line:
+            continue
+        p = line.split()
+        if len(p) >= 6:
+            rows.append({"proto": p[0], "state": p[1], "local": p[4], "peer": p[5]})
+        if len(rows) >= 100:
+            break
+    return rows
+
+
+def proc_queries():
+    """Statements MariaDB is running now (not idle connections), longest first."""
+    rows = sql("SELECT ID, USER, HOST, IFNULL(DB,''), COMMAND, TIME, IFNULL(STATE,''), IFNULL(LEFT(INFO, 600),'') "
+               "FROM information_schema.PROCESSLIST WHERE COMMAND NOT IN ('Sleep','Daemon','Binlog Dump') "
+               "AND ID <> CONNECTION_ID() ORDER BY TIME DESC LIMIT 50", timeout=20)
+    unesc = lambda v: v.replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+    return [{"id": int(r[0]), "user": r[1], "host": r[2], "db": r[3], "command": r[4], "seconds": int(r[5] or 0),
+             "state": r[6], "query": unesc(r[7]) if len(r) > 7 else ""} for r in rows if len(r) >= 7]
+
+
+def cmd_proc_show(args):
+    """proc-show <pid>: one process in detail — threads, files, sockets, parents, children, disk I/O."""
+    pid, st = proc_checked(args, need_start=False)
+    threads_a, io_a, t0 = thread_ticks(pid), proc_io(pid), time.monotonic()
+    time.sleep(0.5)
+    st = proc_stat(pid) or st
+    threads_b, io_b, dt = thread_ticks(pid), proc_io(pid), time.monotonic() - t0
+    prev_ticks = sum(t["ticks"] for t in threads_a.values())
+    cpu = round(100.0 * max(0, sum(t["ticks"] for t in threads_b.values()) - prev_ticks) / CLK_TCK / dt, 1)
+    roots = project_roots()
+    mem = meminfo()
+    btime = boot_time()
+    row = proc_row(st, cpu, mem["total"], btime, roots, True)
+    status = proc_status(pid)
+    threads = []
+    for tid, t in threads_b.items():
+        before = threads_a.get(tid)
+        d = t["ticks"] - before["ticks"] if before else 0
+        threads.append({"tid": tid, "name": t["comm"], "state": t["state"], "cpu": round(100.0 * max(0, d) / CLK_TCK / dt, 1),
+                        "time": t["ticks"] // CLK_TCK})
+    threads.sort(key=lambda t: (-t["cpu"], -t["time"]))
+    files, sockets, pipes, other = [], 0, 0, 0
+    try:
+        fds = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        fds = []
+    for fd in fds:
+        target = proc_link(pid, f"fd/{fd}") or ""
+        if target.startswith("socket:"):
+            sockets += 1
+        elif target.startswith("pipe:"):
+            pipes += 1
+        elif target.startswith("/") and not target.startswith(("/dev/", "/proc/")):
+            if len(files) < 80 and target not in files:
+                files.append(target)
+        else:
+            other += 1
+    parents, p, guard = [], st["ppid"], 0
+    while p > 0 and guard < 32:
+        s = proc_stat(p)
+        if not s:
+            break
+        parents.append({"pid": p, "comm": s["comm"], "user": proc_user(p), "cmd": proc_cmdline(p)[:200]})
+        p = s["ppid"]
+        guard += 1
+    children = []
+    for cpid, c in proc_snapshot().items():
+        if c["ppid"] == pid:
+            children.append({"pid": cpid, "comm": c["comm"], "state": c["state"], "rss": c["rss"], "start": c["start"],
+                             "time": c["ticks"] // CLK_TCK, "cmd": proc_cmdline(cpid)[:200]})
+    children.sort(key=lambda c: -c["time"])
+    try:
+        with open(f"/proc/{pid}/wchan") as fh:
+            wchan = fh.read().strip()
+    except OSError:
+        wchan = ""
+    queries, queries_error = None, None
+    if st["comm"] in ("mysqld", "mariadbd"):
+        try:
+            queries = proc_queries()
+        except Refused as e:
+            queries_error = str(e)
+    rate = lambda k: round(max(0, io_b.get(k, 0) - io_a.get(k, 0)) / dt) if io_a and io_b else None
+    out({"ok": True, "process": row, "exe": proc_link(pid, "exe"), "cwd": proc_link(pid, "cwd"),
+         "cmdline": proc_cmdline(pid), "status": {k: status.get(k) for k in ("State", "VmRSS", "VmSwap", "VmPeak", "VmSize",
+                                                                            "voluntary_ctxt_switches", "nonvoluntary_ctxt_switches")},
+         "user_time": st["utime"] // CLK_TCK, "system_time": st["stime"] // CLK_TCK, "wchan": wchan if wchan not in ("0", "") else None,
+         "io": {"read_total": io_b.get("read_bytes"), "write_total": io_b.get("write_bytes"),
+                "read_rate": rate("read_bytes"), "write_rate": rate("write_bytes")},
+         "fds": {"total": len(fds), "files": files, "sockets": sockets, "pipes": pipes, "other": other},
+         "threads": threads[:30], "thread_count": len(threads), "parents": parents, "children": children[:100],
+         "child_count": len(children), "connections": proc_sockets(pid), "queries": queries, "queries_error": queries_error,
+         "protected": proc_protected(pid, st), "strace": bool(shutil.which("strace"))})
+
+
+STRACE_LINE = re.compile(r"^(?:(\d+)\s+)?[\d:.]+\s+(?:<\.\.\. (\w+) resumed>|(\w+)\()")
+STRACE_PATH = re.compile(r'\b(?:open|openat|stat|newfstatat|lstat|access|faccessat2?|readlink|execve|unlink|rename)\((?:[A-Z_]+,\s*)?"([^"]{1,300})"')
+
+
+def cmd_proc_trace(args):
+    """proc-trace <pid> <start> | proc-trace install: what a process is doing, by strace, for 5 seconds."""
+    if args and args[0] == "install":
+        if not shutil.which("apt-get"):
+            raise Refused("this server has no apt; install strace by hand")
+        cmd = ["apt-get", "install", "-y", "-q", "strace"]
+        if shutil.which("systemd-run"):
+            # Its own transient unit: PHP-FPM's ProtectSystem sandbox (read-only /usr) does not apply there.
+            cmd = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--setenv=DEBIAN_FRONTEND=noninteractive",
+                   "--setenv=NEEDRESTART_MODE=a", "--setenv=LC_ALL=C"] + cmd
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=apt_env(), stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise Refused("apt-get install strace failed: " + ((p.stdout or "") + (p.stderr or ""))[-800:])
+        return out({"ok": True, "installed": True})
+    pid, st = proc_checked(args)
+    if proc_protected(pid, st) and pid <= 2:
+        raise Refused("kernel processes cannot be traced")
+    if not shutil.which("strace"):
+        return out({"ok": True, "installed": False})
+    # A master process (nginx, PHP-FPM) does little itself: trace its workers with it.
+    pids = [pid] + [c for c, s in proc_snapshot().items() if s["ppid"] == pid][:40]
+    seconds, limit = 5, 30 * 1048576
+    fd, path = tempfile.mkstemp(prefix="cpanel-trace-", suffix=".txt")
+    os.close(fd)
+    try:
+        cmd = ["strace", "-f", "-tt", "-T", "-s", "120", "-o", path]
+        for p in pids:
+            cmd += ["-p", str(p)]
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        started = time.monotonic()
+        while time.monotonic() - started < seconds and proc.poll() is None:
+            time.sleep(0.2)
+            if os.path.getsize(path) > limit:
+                break
+        if proc.poll() is None:
+            proc.send_signal(2)  # SIGINT: strace detaches and leaves the process running
+        try:
+            _, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _, err = proc.communicate()
+        took = round(time.monotonic() - started, 1)
+        calls, files, lines, total = {}, {}, [], 0
+        with open(path, errors="replace") as fh:
+            for line in fh:
+                line = line.rstrip("\n")
+                if len(lines) < 200:
+                    lines.append(line[:300])
+                m = STRACE_LINE.match(line)
+                if not m or "<unfinished ...>" in line:
+                    continue
+                name = m.group(2) or m.group(3)
+                c = calls.setdefault(name, {"name": name, "calls": 0, "errors": 0, "seconds": 0.0})
+                c["calls"] += 1
+                total += 1
+                if re.search(r"\)\s+= -1 E", line):
+                    c["errors"] += 1
+                t = re.search(r"<([\d.]+)>\s*$", line)
+                if t:
+                    c["seconds"] += float(t.group(1))
+                f = STRACE_PATH.search(line)
+                if f:
+                    files[f.group(1)] = files.get(f.group(1), 0) + 1
+        if total == 0 and err and b"Operation not permitted" in err:
+            raise Refused("strace was not allowed to attach (ptrace is restricted on this server)")
+        summary = sorted(calls.values(), key=lambda c: (-c["seconds"], -c["calls"]))
+        for c in summary:
+            c["seconds"] = round(c["seconds"], 6)
+        out({"ok": True, "installed": True, "seconds": took, "pids": pids, "calls": total, "summary": summary[:40],
+             "files": [{"path": k, "count": v} for k, v in sorted(files.items(), key=lambda kv: -kv[1])[:25]],
+             "lines": lines, "truncated": os.path.getsize(path) > limit})
+    finally:
+        os.path.exists(path) and os.remove(path)
+
+
+def cmd_proc_signal(args):
+    """proc-signal <pid> <start> <TERM|KILL|HUP|STOP|CONT>"""
+    pid, st = proc_checked(args)
+    sig = str(args[2] if len(args) > 2 else "").upper()
+    if sig not in PROC_SIGNALS:
+        raise Refused("signal must be one of " + ", ".join(PROC_SIGNALS))
+    why = proc_protected(pid, st)
+    if why:
+        raise Refused(f"process {pid} ({st['comm']}) is not signalled from the panel: {why}")
+    os.kill(pid, PROC_SIGNALS[sig])
+    time.sleep(0.5)
+    now = proc_stat(pid)
+    out({"ok": True, "pid": pid, "comm": st["comm"], "signal": sig,
+         "running": bool(now and now["start"] == st["start"] and now["state"] not in ("Z", "X")),
+         "state": now["state"] if now else None})
+
+
+def cmd_proc_nice(args):
+    """proc-nice <pid> <start> <0..19>: lower a process's CPU priority (every thread), or put it back to 0."""
+    pid, st = proc_checked(args)
+    value = str(args[2] if len(args) > 2 else "")
+    if not re.fullmatch(r"\d{1,2}", value) or int(value) > 19:
+        raise Refused("nice must be 0 to 19 (higher = lower priority)")
+    why = proc_protected(pid, st)
+    if why:
+        raise Refused(f"process {pid} ({st['comm']}) is not changed from the panel: {why}")
+    done = 0
+    for tid in os.listdir(f"/proc/{pid}/task"):
+        try:
+            os.setpriority(os.PRIO_PROCESS, int(tid), int(value))
+            done += 1
+        except OSError:
+            pass
+    out({"ok": True, "pid": pid, "comm": st["comm"], "nice": int(value), "threads": done})
+
+
+def cmd_proc_sql_kill(args):
+    """proc-sql-kill <id>: stop one statement MariaDB is running (the connection stays)."""
+    value = str(args[0] if args else "")
+    if not SQL_ID_RE.match(value):
+        raise Refused("invalid query id")
+    sql(f"KILL QUERY {int(value)}", timeout=20)
+    out({"ok": True, "id": int(value)})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -3044,6 +3658,13 @@ COMMANDS = {
     "db-list": cmd_db_list,
     "db-create": cmd_db_create,
     "db-dump": cmd_db_dump,
+    "proc-top": cmd_proc_top,
+    "proc-usage": cmd_proc_usage,
+    "proc-show": cmd_proc_show,
+    "proc-trace": cmd_proc_trace,
+    "proc-signal": cmd_proc_signal,
+    "proc-nice": cmd_proc_nice,
+    "proc-sql-kill": cmd_proc_sql_kill,
     "backup-scan": cmd_backup_scan,
     "backup-run": cmd_backup_run,
     "backup-list": cmd_backup_list,

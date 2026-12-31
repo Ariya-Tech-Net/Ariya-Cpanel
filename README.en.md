@@ -61,6 +61,9 @@ encrypted request and response payloads.
   per zone or with `/purge` in the bot.
 - **Server graphs and alerts**: CPU, memory, disk, load and traffic over 24 h / 7 days;
   Telegram warns past your limits.
+- **Processes**: an htop-like live list grouped by app, plain-language "why is the CPU busy" findings,
+  the busiest apps over 24 h / 7 days, and per process: threads, files, connections, running
+  MariaDB queries, a 5-second strace, stop / kill / pause and priority.
 - **App errors**: new errors from every Laravel app's log go to Telegram (grouped, never a flood).
 - **System updates**: security and other Ubuntu updates, installed from the panel.
 - **Restore tests**: backups are loaded into a throwaway database every week to prove they work.

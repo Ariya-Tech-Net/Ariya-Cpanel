@@ -40,6 +40,7 @@ uygulamaları da dahil. **Laravel 11** (API) ve **Nuxt 4** ile, Ariya Tech'in **
 - **Araçlar**: **cron** yöneticisi, pm2 altında Laravel **kuyruk işçileri**, **`.env` düzenleyici** (gizli değerler maskeli,
   her kayıttan önce kopya), nginx **log görüntüleyici**, proje başına **disk kullanımı** ve **Cloudflare önbellek temizleme**.
 - **Sunucu grafikleri ve uyarılar**: 24 saat / 7 günlük CPU, bellek, disk, yük ve trafik; sınırlar aşılınca Telegram uyarısı.
+- **İşlemler**: uygulamaya göre gruplanmış, htop benzeri canlı liste; CPU'nun neden meşgul olduğunu sade dille açıklayan bulgular; 24 saat / 7 günün en yoğun uygulamaları; her işlem için iş parçacıkları, dosyalar, bağlantılar, çalışan MariaDB sorguları, 5 saniyelik strace, durdurma / sonlandırma / duraklatma ve öncelik.
 - **Uygulama hataları**: her Laravel uygulamasının logundaki yeni hatalar Telegram'a gider (gruplanmış, mesaj seli olmadan).
 - **Sistem güncellemeleri**: Ubuntu güvenlik ve diğer güncellemeleri panelden kurulur.
 - **PHP sürümleri**: Laravel eklentileriyle 7.4–8.5 kurun, her site kendi sürümünü seçer.

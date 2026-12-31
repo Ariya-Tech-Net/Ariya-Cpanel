@@ -42,7 +42,7 @@ class SiteRepository
             $filters['filters'] = json_decode($filters['filters'], true) ?: [];
         }
 
-        $page = TableFilter::for((new SiteTable)->build())->apply(Site::query(), $filters);
+        $page = TableFilter::for((new SiteTable)->build())->apply(Site::query()->with('project:id,name'), $filters);
         $page->setCollection($page->getCollection()->map(fn (Site $s) => SiteTable::row($s)));
 
         return $page;
