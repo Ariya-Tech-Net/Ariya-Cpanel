@@ -132,7 +132,7 @@ bash server/deploy.sh
 </div>
 
 ```bash
-bash server/update.sh            # git pull, root step if the helper changed (asks for sudo), deploy
+bash server/update.sh            # git pull, the root helper updates itself, deploy
 bash server/update.sh --no-pull  # the files were already replaced (rsync, tarball)
 ```
 

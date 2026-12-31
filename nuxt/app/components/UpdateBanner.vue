@@ -67,7 +67,7 @@ const mode = computed(() => {
         <b>Ariya cPanel {{ status!.check.version }}</b> is available — you have {{ status!.installed.version }}
         ({{ status!.check.behind }} change{{ status!.check.behind === 1 ? "" : "s" }}).
         <span v-if="status!.auto_update" class="text-blue-700/80 dark:text-blue-200/70">It installs automatically tonight.</span>
-        <span v-if="status!.check.helper_changed" class="block text-amber-700 dark:text-amber-300">This version also changes the root helper: after updating, run setup-root.sh with sudo (see Updates).</span>
+        <span v-if="status!.check.helper_changed" class="block text-amber-700 dark:text-amber-300">This version needs one root step: after updating, run setup-root.sh with sudo (see Updates).</span>
       </p>
       <NuxtLink to="/updates" class="rounded-xl px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-500/20">What's new</NuxtLink>
       <button :disabled="busy" class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-1.5 font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60" @click="update">

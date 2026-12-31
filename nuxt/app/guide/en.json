@@ -714,7 +714,7 @@
       "tips": [
         "Check now asks GitHub straight away instead of waiting for the hourly check.",
         "The × on the banner hides it for a day; the update is still waiting on the Updates screen.",
-        "If an update changes the root helper, the panel says so. Everything else still installs; then run sudo bash server/setup-root.sh on the server once."
+        "The root helper updates itself with the panel: it downloads the new helper from GitHub and installs it only if it matches. If an update needs a root step anyway (setup-root.sh changed), the panel says so; everything else still installs, then run sudo bash server/setup-root.sh on the server once."
       ]
     },
     {
@@ -805,7 +805,7 @@
     },
     {
       "q": "An action says the root helper on this server is out of date.",
-      "a": "The panel was updated but the root helper was not. Run sudo bash server/setup-root.sh (or bash server/update.sh --no-pull) on the server, then try again."
+      "a": "The panel was updated but the root helper was not. The hourly update check retries by itself; to do it now, run bash server/update.sh --no-pull on the server (or sudo bash server/setup-root.sh if the helper is older than v20), then try again."
     },
     {
       "q": "The Updates screen says the install is not a git checkout.",

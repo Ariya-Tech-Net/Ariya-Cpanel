@@ -459,7 +459,7 @@ class Bot
         }
         $changes = collect($check['changes'])->take(12)->map(fn ($c) => '• ' . Telegram::e($c['subject']))->implode("\n");
         $this->reply('⬆️ <b>Ariya cPanel ' . Telegram::e($check['version']) . '</b> is available — you have ' . Telegram::e(config('panel.version'))
-            . " ({$check['behind']} changes)\n\n{$changes}" . ($check['helper_changed'] ? "\n\n⚠️ It changes the root helper: the update needs one sudo step on the server afterwards." : ''),
+            . " ({$check['behind']} changes)\n\n{$changes}" . ($check['helper_changed'] ? "\n\n⚠️ The update needs one sudo step on the server afterwards (setup-root.sh)." : ''),
             [[$this->action('⬆️ Update now', 'update', [])], [$this->btn('⬅️ Menu', 'menu')]]);
     }
 

@@ -14,9 +14,10 @@ use Symfony\Component\Process\Process;
  *            --auto as the panel user: git pull, deploy (composer, migrations, Nuxt
  *            build, pm2 reload)
  *
- * The root helper is the one part an update cannot install by itself: that needs
- * `sudo bash server/setup-root.sh`. update.sh deploys everything else and the panel
- * keeps warning until the helper matches (see ServerHelper::outdated()).
+ * The root helper updates itself (helper-update, since v20: it downloads the new helper
+ * from GitHub and installs it only if it matches this checkout's). Only a change to
+ * setup-root.sh, or an older helper, still needs `sudo bash server/setup-root.sh`; the
+ * panel keeps warning until the helper matches (see ServerHelper::outdated()).
  */
 class Updater
 {
@@ -74,20 +75,48 @@ class Updater
 
                 return $commit ? ['commit' => $commit, 'subject' => $subject] : null;
             }, explode("\n", trim($this->git(['log', '--format=%h%x09%s', '-n', '30', "HEAD..{$upstream}"]))))));
-            $helper = $this->gitOk(['diff', '--quiet', 'HEAD', $upstream, '--', 'server/cpanel-helper', 'server/setup-root.sh']) === false;
+            // Root is needed when setup-root.sh changes, or when the helper changes and the
+            // installed one is too old to update itself (helper-update, since v20).
+            $setup = $this->gitOk(['diff', '--quiet', 'HEAD', $upstream, '--', 'server/setup-root.sh']) === false;
+            $helper = $this->gitOk(['diff', '--quiet', 'HEAD', $upstream, '--', 'server/cpanel-helper']) === false;
+            $installed = (int) (app(\App\Repositories\ServerRepository::class)->status()['helper_version'] ?? 0);
+            $root = $setup || ($helper && $installed < ServerHelper::SELF_UPDATE_SINCE);
 
             return [
                 'available' => $behind > 0,
                 'version' => trim($this->git(['show', "{$upstream}:VERSION"], false)) ?: null,
                 'behind' => $behind,
                 'changes' => $changes,
-                'helper_changed' => $behind > 0 && $helper,
+                'helper_changed' => $behind > 0 && $root,
                 'checked_at' => now()->toIso8601String(),
                 'error' => null,
             ];
         } catch (HelperException $e) {
             return ['error' => $e->getMessage()] + $none;
         }
+    }
+
+    /**
+     * The installed root helper differs from this checkout's (an update that could not
+     * install it, a manual pull): ask the helper to update itself. Hourly, from
+     * panel:check-update. Returns what happened, or null when there was nothing to do.
+     */
+    public function syncHelper(): ?string
+    {
+        $mine = $this->root() . '/server/cpanel-helper';
+        $installed = '/usr/local/sbin/cpanel-helper';
+        if ($this->fake() || ! is_readable($mine) || ! is_readable($installed) || hash_file('sha256', $mine) === hash_file('sha256', $installed)) {
+            return null;
+        }
+        $status = app(\App\Repositories\ServerRepository::class)->status(true);
+        if ((int) ($status['helper_version'] ?? 0) < ServerHelper::SELF_UPDATE_SINCE) {
+            return 'The installed root helper is too old to update itself: run sudo bash ' . $this->root() . '/server/setup-root.sh';
+        }
+        $tag = 'v' . trim((string) @file_get_contents($this->root() . '/VERSION'));
+        $r = app(ServerHelper::class)->call('helper-update', [hash_file('sha256', $mine), $tag], null, 180);
+        app(\App\Repositories\ServerRepository::class)->status(true);
+
+        return ($r['already'] ?? false) ? null : "Root helper updated: v{$r['from']} → v{$r['version']} ({$r['source']})";
     }
 
     /** @return array{status: string, started_at?: string, finished_at?: string, from?: string, to?: string, by?: ?int, pid?: int, message?: string} */

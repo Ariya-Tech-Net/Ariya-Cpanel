@@ -296,7 +296,7 @@ class ServerRepository
                     ? ucfirst($state['status']) . ' ' . \Carbon\Carbon::parse($state['finished_at'])->diffForHumans() . " ({$state['from']} → {$state['to']})" : '—'),
                 $check['error'] ? ShowField::text('Problem', $check['error'])->colSpan(2) : null,
                 $check['helper_changed'] ? ShowField::text('Needs root afterwards',
-                    'This update changes the root helper. Everything else installs by itself; then run on the server: sudo bash '
+                    'This update needs one root step (setup-root.sh changed, or the installed root helper is too old to update itself). Everything else installs by itself; then run on the server: sudo bash '
                     . $updater->root() . '/server/setup-root.sh')->colSpan(2) : null,
             ])));
 

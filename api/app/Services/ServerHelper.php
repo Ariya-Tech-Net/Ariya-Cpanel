@@ -15,6 +15,9 @@ use Symfony\Component\Process\Process;
  */
 class ServerHelper
 {
+    /** The first helper version that can update itself (helper-update). */
+    public const SELF_UPDATE_SINCE = 20;
+
     public function __construct(private readonly FakeHelper $fake)
     {
     }

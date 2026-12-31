@@ -27,7 +27,14 @@ Artisan::command('panel:dev-mail-db', function () {
 Artisan::command('panel:check-update', function (App\Services\Updater $updater) {
     $c = $updater->check(true);
     $this->info($c['error'] ?? ($c['available'] ? "Update available: {$c['version']} ({$c['behind']} commit(s))" : 'Up to date.'));
-})->purpose('Check the git remote for a newer panel version');
+    try {
+        if ($msg = $updater->syncHelper()) {
+            $this->info($msg);
+        }
+    } catch (Throwable $e) {
+        $this->warn('Root helper: ' . $e->getMessage());
+    }
+})->purpose('Check the git remote for a newer panel version, and bring the root helper in line');
 
 // Runs server/update.sh --auto (git pull + deploy). Started detached by the Update
 // button, or nightly with --auto when Updates → Automatic updates is on.

@@ -3,10 +3,11 @@
 #   bash server/update.sh            # pull, root step if needed, deploy
 #   bash server/update.sh --no-pull  # files already updated (rsync, tarball): skip git
 #   bash server/update.sh --auto     # from the panel (Update button / nightly): never asks,
-#                                    # a changed root helper is reported, not installed
+#                                    # a root step it cannot do itself is reported
 #
 # 1. git pull --ff-only (refuses if the checkout has local changes)
-# 2. if the root helper or setup-root.sh changed, runs `sudo bash server/setup-root.sh`
+# 2. if the root helper changed, the installed helper updates itself from GitHub; only
+#    if that fails or setup-root.sh changed, runs `sudo bash server/setup-root.sh`
 #    (asks for the sudo password; without a terminal it prints the command instead)
 # 3. bash server/deploy.sh (composer, migrations, Nuxt build, pm2 reload)
 set -euo pipefail
@@ -55,11 +56,31 @@ fi
 
 # ---- 2. root helper ---------------------------------------------------------------
 # The installed helper must match the repo's; the panel's newer screens call commands
-# an old helper does not know.
+# an old helper does not know. Since helper v20 it updates itself: it downloads the
+# new helper from the GitHub repository (release tag or main) and installs it only if
+# it is this exact file. Root never takes the file from this folder.
+ROOT_NEEDED=0
 if ! cmp -s "$HERE/cpanel-helper" /usr/local/sbin/cpanel-helper; then
-  echo "▶ The root helper changed — the root setup has to run again."
+  echo "▶ The root helper changed — updating it."
+  SUM=$(sha256sum "$HERE/cpanel-helper" | cut -d' ' -f1)
+  if R=$(sudo -n /usr/local/sbin/cpanel-helper helper-update "$SUM" "v$(version)" 2>&1) && echo "$R" | grep -q '"ok": true'; then
+    echo "  ✔ $R"
+  else
+    echo "  The installed helper could not update itself: ${R:-no answer}" | head -c 1500; echo
+    ROOT_NEEDED=1
+  fi
+else
+  echo "▶ Root helper is current."
+fi
+# setup-root.sh does more than the helper (sudoers, PHP-FPM sandbox, the panel's vhosts):
+# when it changed, it has to run again as root.
+if [ $PULL = 1 ] && [ "${BEFORE:-}" ] && ! git diff --quiet "$BEFORE" HEAD -- server/setup-root.sh; then
+  echo "▶ setup-root.sh changed."
+  ROOT_NEEDED=1
+fi
+if [ $ROOT_NEEDED = 1 ]; then
   if [ $AUTO = 1 ]; then
-    echo "  ⚠ Updating everything else now. Install the new helper afterwards, on the server:"
+    echo "  ⚠ Updating everything else now. Run the root setup afterwards, on the server:"
     echo "      sudo bash $HERE/setup-root.sh"
     echo "    Until then the panel shows a warning, and actions that need the new helper say so."
   elif [ -t 0 ]; then
@@ -69,8 +90,6 @@ if ! cmp -s "$HERE/cpanel-helper" /usr/local/sbin/cpanel-helper; then
     echo "    sudo bash $HERE/setup-root.sh"
     exit 1
   fi
-else
-  echo "▶ Root helper is current."
 fi
 
 # ---- 3. build + restart -----------------------------------------------------------

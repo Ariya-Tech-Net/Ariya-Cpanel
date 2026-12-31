@@ -57,6 +57,8 @@ CONF = {
     "dovecot_conf": "/etc/dovecot/dovecot.conf",
     "projects_root": "/var/www/sites,/var/www",
     "backup_root": "/var/backups/ariya-panel",
+    # Where helper-update downloads a new helper from (GitHub owner/repo). Only root can change it.
+    "update_repo": "Ariya-Tech-Net/Ariya-Cpanel",
 }
 
 try:
@@ -73,7 +75,7 @@ except FileNotFoundError:
 MANAGED_MARK = "# managed-by: ariya-cpanel"
 # Bumped whenever a command is added or changed; the panel compares it with its own
 # (config panel.helper.version) and asks for `sudo bash server/setup-root.sh` on a mismatch.
-HELPER_VERSION = 19
+HELPER_VERSION = 20
 SERVICES = ["nginx", "php8.2-fpm", "mariadb", "postfix", "dovecot", "opendkim", "redis-server", "fail2ban", "pdns"]
 # What each service may be asked to do. A reload where the daemon supports one, so
 # a click never drops live connections when it does not have to.
@@ -3613,6 +3615,90 @@ def cmd_proc_sql_kill(args):
     out({"ok": True, "id": int(value)})
 
 
+
+# --------------------------------------------------------------------------
+# Self-update: the panel asks, root fetches the new helper from GitHub itself.
+#
+# The panel's checkout is writable by the panel user, so root never installs the
+# helper from there: that would hand root to whoever controls that user. Instead the
+# panel says which file it wants (its SHA-256, plus its release tag), and this helper
+# downloads the file from the repository's release tag or main branch: refs only the
+# repository's maintainers can move. (Not a commit hash: GitHub serves commits from any
+# fork under the parent's name.) The download must match that SHA-256, compile, and
+# not be older than the installed helper.
+# --------------------------------------------------------------------------
+HELPER_PATH = "/usr/local/sbin/cpanel-helper"
+HELPER_STAGE = "/var/lib/ariya-panel"
+
+
+def cmd_helper_update(args):
+    """helper-update <sha256> [vX.Y.Z]"""
+    import hashlib, urllib.request
+    if not args or not re.fullmatch(r"[0-9a-f]{64}", args[0]):
+        raise Refused("usage: helper-update <sha256 of the wanted helper> [vX.Y.Z]")
+    want = args[0]
+    tag = args[1] if len(args) > 1 else ""
+    if tag and not re.fullmatch(r"v\d{1,4}\.\d{1,4}\.\d{1,4}", tag):
+        raise Refused("the tag must look like v2.10.0")
+    with open(HELPER_PATH, "rb") as fh:
+        if hashlib.sha256(fh.read()).hexdigest() == want:
+            return out({"ok": True, "already": True, "version": HELPER_VERSION})
+    repo = CONF["update_repo"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise Refused(f"update_repo in /etc/cpanel-helper.conf is not owner/repo: {repo!r}")
+
+    data, source, tried = None, None, []
+    for ref in ([f"refs/tags/{tag}"] if tag else []) + ["refs/heads/main"]:
+        url = f"https://raw.githubusercontent.com/{repo}/{ref}/server/cpanel-helper"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "AriyaPanel/1.0", "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read(8 * 1024 * 1024)
+        except Exception as e:  # noqa: BLE001 — try the next ref, report all at the end
+            tried.append(f"{ref}: {e}")
+            continue
+        if hashlib.sha256(body).hexdigest() == want:
+            data, source = body, ref
+            break
+        tried.append(f"{ref}: a different file")
+    if data is None:
+        raise Refused(f"no release of {repo} has the requested helper (" + "; ".join(tried) + "). Not installed.")
+
+    text = data.decode("utf-8")
+    m = re.search(r"^HELPER_VERSION = (\d+)$", text, re.M)
+    if not m:
+        raise Refused("the downloaded file has no HELPER_VERSION: not installed")
+    new = int(m.group(1))
+    if new < HELPER_VERSION:
+        raise Refused(f"the downloaded helper (v{new}) is older than the installed one (v{HELPER_VERSION}): not installed")
+    try:
+        compile(text, HELPER_PATH, "exec")
+    except SyntaxError as e:
+        raise Refused(f"the downloaded helper does not compile ({e}): not installed")
+
+    os.makedirs(HELPER_STAGE, mode=0o700, exist_ok=True)
+    os.chmod(HELPER_STAGE, 0o700)
+    staged = os.path.join(HELPER_STAGE, "cpanel-helper.new")
+    write_atomic(staged, text, mode=0o755, owner=("root", "root"))
+    shutil.copy2(HELPER_PATH, os.path.join(HELPER_STAGE, "cpanel-helper.prev"))
+    try:
+        write_atomic(HELPER_PATH, text, mode=0o755, owner=("root", "root"))
+    except OSError:
+        # PHP-FPM's sandbox (ProtectSystem) makes /usr read-only here: install from a
+        # transient systemd unit, which runs outside it.
+        if not shutil.which("systemd-run"):
+            raise Refused(f"{HELPER_PATH} is read-only here and systemd-run is missing: run setup-root.sh")
+        p = subprocess.run(["systemd-run", "--quiet", "--wait", "--pipe", "--collect", "install", "-o", "root", "-g", "root",
+                            "-m", "0755", staged, HELPER_PATH], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise Refused("installing the new helper failed: " + (p.stderr or p.stdout).strip()[-1000:])
+    with open(HELPER_PATH, "rb") as fh:
+        if hashlib.sha256(fh.read()).hexdigest() != want:
+            raise Refused("the new helper did not land in place: run setup-root.sh")
+    os.unlink(staged)
+    out({"ok": True, "from": HELPER_VERSION, "version": new, "source": f"{repo} {source}"})
+
+
 COMMANDS = {
     "site-git": cmd_site_git,
     "site-apply": cmd_site_apply,
@@ -3665,6 +3751,7 @@ COMMANDS = {
     "proc-signal": cmd_proc_signal,
     "proc-nice": cmd_proc_nice,
     "proc-sql-kill": cmd_proc_sql_kill,
+    "helper-update": cmd_helper_update,
     "backup-scan": cmd_backup_scan,
     "backup-run": cmd_backup_run,
     "backup-list": cmd_backup_list,

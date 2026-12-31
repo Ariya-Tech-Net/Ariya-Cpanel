@@ -157,13 +157,19 @@ default) new versions install every night at 04:23. This needs the panel folder 
 **From a terminal**, as the panel user, in the panel folder:
 
 ```bash
-bash server/update.sh            # git pull, root step if the helper changed (asks for sudo), deploy
+bash server/update.sh            # git pull, the root helper updates itself, deploy
 bash server/update.sh --no-pull  # the files were already replaced (rsync, tarball)
 ```
 
-It refuses to pull over local changes, re-runs `setup-root.sh` only when the root helper
-changed (the panel also warns on the home screen when the helper is out of date),
-then migrates, rebuilds and reloads pm2. The version is shown under *Server information*.
+It refuses to pull over local changes, then migrates, rebuilds and reloads pm2. The version
+is shown under *Server information*.
+
+The root helper updates itself (since helper v20): when an update changes it, the installed
+helper downloads the new one from this GitHub repository (the release tag, or `main`) and
+installs it only if it is byte-for-byte the file in the checkout and not older. Root never
+installs a file from the panel's own folder. The hourly update check repairs a helper that
+fell behind. `sudo bash server/setup-root.sh` is needed again only when `setup-root.sh`
+itself changes (the panel says so), or once to install helper v20 on an older server.
 
 ## Local development
 
